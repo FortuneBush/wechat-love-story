@@ -72,8 +72,80 @@ function readSnapshot(): Snapshot | null {
   }
 }
 
-/** The embedded archive when running as an offline snapshot, otherwise null. */
-export const snapshot = readSnapshot()
+/**
+ * The embedded archive when running as an offline snapshot, otherwise null.
+ * For an encrypted snapshot it stays null until `unlockSnapshot` succeeds, so read it at
+ * render time rather than caching it at module load.
+ */
+export let snapshot = readSnapshot()
+
+/* --------------------------- encrypted snapshots -------------------------- */
+
+/** Written by `npm run snapshot -- --password …`; see scripts/snapshot.mjs. */
+interface LockedSnapshot {
+  v: 1
+  iterations: number
+  salt: string
+  iv: string
+  data: string
+  hint?: string
+}
+
+function readLocked(): LockedSnapshot | null {
+  if (typeof document === 'undefined') return null
+  const element = document.getElementById('snapshot-locked')
+  if (!element?.textContent) return null
+  try {
+    const locked = JSON.parse(element.textContent) as LockedSnapshot
+    return locked.v === 1 && locked.data ? locked : null
+  } catch {
+    return null
+  }
+}
+
+const locked = readLocked()
+
+/** True while the page holds an encrypted archive that hasn't been opened yet. */
+export const isLocked = () => Boolean(locked) && !snapshot
+
+export const lockHint = locked?.hint ?? ''
+
+/** WebCrypto only exists on https, localhost and local files. */
+export const canUnlock = typeof crypto !== 'undefined' && Boolean(crypto.subtle) && typeof DecompressionStream !== 'undefined'
+
+function fromBase64(value: string) {
+  const binary = atob(value)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+/**
+ * Decrypts the embedded archive in this browser. Resolves to false for a wrong password
+ * (AES-GCM authentication fails); nothing is sent anywhere.
+ */
+export async function unlockSnapshot(password: string): Promise<boolean> {
+  if (!locked) return false
+  try {
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveKey'])
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: fromBase64(locked.salt), iterations: locked.iterations, hash: 'SHA-256' },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt'],
+    )
+    const zipped = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(locked.iv) }, key, fromBase64(locked.data))
+    const text = await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
+    const payload = JSON.parse(text) as SnapshotPayload
+    if (payload.version !== 1 || !Array.isArray(payload.rows)) return false
+    snapshot = decode(payload)
+    document.title = `${payload.profile.myName} & ${payload.profile.partnerName} · 聊天档案`
+    return true
+  } catch {
+    return false
+  }
+}
 
 /**
  * The chat this machine opens with, if one was set with `npm run set-default`.

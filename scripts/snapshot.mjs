@@ -23,16 +23,23 @@
  *   --as-default     instead of exporting, make this chat the one the local site opens with
  *                    (writes local/default-archive.json, which git ignores; `npm run set-default`)
  *   --browser        path to msedge.exe / chrome.exe (auto-detected on Windows)
+ *   --password       encrypt the snapshot: the chat is stored as AES-256-GCM ciphertext and the page
+ *                    asks for this password before showing anything (or set SNAPSHOT_PASSWORD).
+ *                    Safe to put on any web host: without the password the file is unreadable
+ *   --hint           a reminder shown on the password screen (visible to anyone — don't put the password in it)
+ *   --file-name      output file name without extension, e.g. `index` for static web hosts
  *
  * Nothing is uploaded: parsing, building and printing all run on this machine.
  */
 import { spawn } from 'node:child_process'
+import { createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { gzipSync } from 'node:zlib'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -50,6 +57,9 @@ const { values: args } = parseArgs({
     to: { type: 'string' },
     pdf: { type: 'boolean', default: false },
     'as-default': { type: 'boolean', default: false },
+    password: { type: 'string' },
+    hint: { type: 'string' },
+    'file-name': { type: 'string' },
     browser: { type: 'string' },
   },
 })
@@ -233,20 +243,56 @@ for (const piece of html.split('\u0000')) {
 html = parts.join('')
 if (assets.some((file) => !html.includes(file) && !/\.(js|css)$/.test(file))) step('提示：有未内联的资源文件，快照可能缺少图片')
 
-const data = JSON.stringify(payload).replace(/</g, '\\u003c')
-html = html
-  .replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(`${profile.myName} & ${profile.partnerName} · 聊天档案`)}</title>`)
-  .replace('</body>', () => `<script id="snapshot-data" type="application/json">${data}</script>\n</body>`)
 await rm(buildDir, { recursive: true, force: true })
+const shell = html
+
+/** The readable snapshot: the archive sits in the page as plain JSON. */
+function plainHtml() {
+  const data = JSON.stringify(payload).replace(/</g, '\\u003c')
+  return shell
+    .replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(`${profile.myName} & ${profile.partnerName} · 聊天档案`)}</title>`)
+    .replace('</body>', () => `<script id="snapshot-data" type="application/json">${data}</script>\n</body>`)
+}
+
+/**
+ * The encrypted snapshot: gzip, then AES-256-GCM with a key derived from the password
+ * (PBKDF2-SHA256). Nothing readable is left in the file — not even the names — and the
+ * browser decrypts it locally with WebCrypto after the password is typed.
+ */
+const PBKDF2_ITERATIONS = 600_000
+function lockedHtml(secret) {
+  const salt = randomBytes(16)
+  const iv = randomBytes(12)
+  const key = pbkdf2Sync(secret.normalize('NFKC'), salt, PBKDF2_ITERATIONS, 32, 'sha256')
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const sealed = Buffer.concat([cipher.update(gzipSync(JSON.stringify(payload), { level: 9 })), cipher.final(), cipher.getAuthTag()])
+  const locked = {
+    v: 1,
+    kdf: 'PBKDF2-SHA256',
+    iterations: PBKDF2_ITERATIONS,
+    salt: salt.toString('base64'),
+    iv: iv.toString('base64'),
+    data: sealed.toString('base64'),
+    hint: args.hint ?? '',
+  }
+  return shell
+    .replace(/<title>[^<]*<\/title>/, '<title>聊天档案 · 已加密</title>')
+    .replace(/<meta name="description"[^>]*>/, '<meta name="robots" content="noindex, nofollow" />')
+    .replace('</body>', () => `<script id="snapshot-locked" type="application/json">${JSON.stringify(locked).replace(/</g, '\\u003c')}</script>\n</body>`)
+}
+
+const password = args.password ?? process.env.SNAPSHOT_PASSWORD ?? ''
+if (password && [...password].length < 8) fail('口令至少 8 位。它是这份档案唯一的保护，建议用 12 位以上、不容易被猜到的一句话。')
+html = password ? lockedHtml(password) : plainHtml()
 
 const outDir = resolve(root, args['out-dir'] ?? 'exports')
 await mkdir(outDir, { recursive: true })
 // A range report gets its own file name so it never overwrites the full-archive one.
 const rangeSuffix = defaultRange ? `_${defaultRange.start}至${defaultRange.end}` : ''
-const baseName = `${profile.myName}与${profile.partnerName}的聊天档案${rangeSuffix}`.replace(/[\\/:*?"<>|]/g, '_')
+const baseName = (args['file-name'] ?? `${profile.myName}与${profile.partnerName}的聊天档案${rangeSuffix}${password ? '_加密' : ''}`).replace(/[\\/:*?"<>|]/g, '_')
 const htmlPath = join(outDir, `${baseName}.html`)
 await writeFile(htmlPath, html)
-step(`网页快照：${htmlPath}（${(Buffer.byteLength(html) / 1024 / 1024).toFixed(1)} MB）`)
+step(`${password ? '加密网页快照' : '网页快照'}：${htmlPath}（${(Buffer.byteLength(html) / 1024 / 1024).toFixed(1)} MB）`)
 
 /* -------------------------------------------------------------------- pdf */
 
@@ -359,11 +405,25 @@ if (args.pdf) {
   step('用本机浏览器生成 PDF（需要一点时间）')
   const pdfPath = join(outDir, `${baseName}.pdf`)
   try {
-    await printPdf(htmlPath, pdfPath)
+    if (password) {
+      // the printer can't type a password, so it prints from a readable copy that is deleted right after
+      const plainDir = await mkdtemp(join(tmpdir(), 'vca-plain-'))
+      const plainPath = join(plainDir, 'report.html')
+      try {
+        await writeFile(plainPath, plainHtml())
+        await printPdf(plainPath, pdfPath)
+      } finally {
+        await rm(plainDir, { recursive: true, force: true })
+      }
+    } else {
+      await printPdf(htmlPath, pdfPath)
+    }
   } catch (error) {
     fail(`PDF 生成失败：${error instanceof Error ? error.message : error}`)
   }
   step(`PDF：${pdfPath}`)
 }
 
-console.log('\n✔ 完成。网页快照可直接双击用浏览器打开，不需要联网。\n')
+console.log(password
+  ? '\n✔ 完成。加密快照打开时会先要求输入口令；没有口令无法读取其中任何内容。PDF（如有）没有加密。\n'
+  : '\n✔ 完成。网页快照可直接双击用浏览器打开，不需要联网。\n')

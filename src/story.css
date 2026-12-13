@@ -655,3 +655,152 @@
 .story-big.long {
   font-size: clamp(40px, 7.6vw, 100px);
 }
+
+/* ------------------------------------------------------------------------ */
+/* Password screen of an encrypted snapshot                                  */
+/* ------------------------------------------------------------------------ */
+
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  padding: 24px;
+  overflow: hidden;
+  place-items: center;
+  background: #123b35;
+  isolation: isolate;
+}
+
+@keyframes lock-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+}
+
+.lock-card {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(420px, 100%);
+  padding: 34px 30px 24px;
+  color: #fff;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 22px;
+  box-shadow: 0 30px 80px rgba(8, 32, 28, 0.4);
+  backdrop-filter: blur(18px);
+  animation: lock-in 0.6s cubic-bezier(0.21, 0.72, 0.25, 1) backwards;
+}
+
+.lock-mark {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  place-items: center;
+  color: #ffc9bc;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+}
+
+.lock-mark svg {
+  animation: story-beat 2s ease-in-out infinite;
+}
+
+.lock-card h1 {
+  margin: 6px 0 0;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.lock-card p {
+  margin: 0 0 6px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.lock-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 8px 0 14px;
+  color: var(--muted-strong);
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 10px 26px rgba(8, 32, 28, 0.22);
+}
+
+.lock-field input {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font-size: 15px;
+}
+
+.lock-field button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.lock-field:focus-within {
+  outline: 3px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 2px;
+}
+
+.lock-hint {
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 12px;
+}
+
+.lock-error {
+  min-height: 18px;
+  color: #ffd3c7;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.lock-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  color: #1f6259;
+  background: #fff;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 780;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.lock-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.lock-submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.lock-foot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+}

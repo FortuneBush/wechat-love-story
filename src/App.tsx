@@ -71,7 +71,8 @@ const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 
 ]
 
 // An offline snapshot is read-only: no importing, no settings, no browser storage.
-const navItems = snapshot ? allNavItems.filter((item) => item.group === 'analysis') : allNavItems
+// Evaluated on use, not at module load: an encrypted snapshot only exists after it is unlocked.
+const visibleNav = () => (snapshot ? allNavItems.filter((item) => item.group === 'analysis') : allNavItems)
 
 const viewTitles: Record<AppView, string> = {
   overview: '消息总览',
@@ -90,7 +91,7 @@ const viewTitles: Record<AppView, string> = {
 function viewFromHash(): AppView {
   const id = window.location.hash.replace(/^#\/?/, '').split('?')[0]
   if (id === 'print') return 'print'
-  return navItems.some((item) => item.id === id) ? (id as AppView) : 'overview'
+  return visibleNav().some((item) => item.id === id) ? (id as AppView) : 'overview'
 }
 
 function App() {
@@ -566,14 +567,14 @@ function App() {
 
         <nav className="sidebar-nav" aria-label="分析导航">
           <div className="nav-group-label">工作台</div>
-          {navItems.filter((item) => item.group === 'analysis').map(({ id, label, icon: Icon }) => (
+          {visibleNav().filter((item) => item.group === 'analysis').map(({ id, label, icon: Icon }) => (
             <button key={id} className={`nav-item ${view === id ? 'active' : ''}`} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
               <Icon size={17} strokeWidth={2.1} aria-hidden="true" />
               <span>{label}</span>
             </button>
           ))}
           {snapshot ? null : <div className="nav-group-label nav-group-spaced">管理</div>}
-          {navItems.filter((item) => item.group === 'manage').map(({ id, label, icon: Icon }) => (
+          {visibleNav().filter((item) => item.group === 'manage').map(({ id, label, icon: Icon }) => (
             <button key={id} className={`nav-item ${view === id ? 'active' : ''}`} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
               <Icon size={17} strokeWidth={2.1} aria-hidden="true" />
               <span>{label}</span>
