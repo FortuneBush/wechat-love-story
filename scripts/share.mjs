@@ -1,17 +1,19 @@
 /**
- * `npm run share` — temporarily share the default archive with someone over the internet.
+ * `npm run share` — share the default archive with someone over the internet.
  *
  * Unlike `npm run dev`, this server has NO /api/wechat endpoints: it only serves the built
  * page (dist/) and local/default-archive.json, so a visitor cannot list other chats or
- * trigger key extraction. Every request needs a random key that is created on each start;
- * the share link carries it once and it is then kept in a cookie.
+ * trigger key extraction. Every request needs a secret key, kept in local/share-key.txt so
+ * the link stays the same across restarts (`--new-key` replaces it and logs everyone out).
+ * The share link carries it once and it is then kept in a cookie.
  *
- * The public address comes from an SSH tunnel to localhost.run (no install needed).
- * Stop with Ctrl+C: the link and its key stop working at once.
+ * The public address comes from SHARE_TUNNEL: a Cloudflare named tunnel (stable address on
+ * your own domain), or a free SSH tunnel (pinggy / localhost.run, no install needed).
+ * Stop with Ctrl+C: the link stops working at once.
  */
 import { spawn } from 'node:child_process'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -20,7 +22,19 @@ const root = process.cwd()
 const distDir = resolve(root, 'dist')
 const archivePath = resolve(root, 'local', 'default-archive.json')
 const port = Number(process.env.SHARE_PORT || 4173)
-const key = process.env.SHARE_KEY || randomBytes(18).toString('base64url')
+const keyPath = resolve(root, 'local', 'share-key.txt')
+const key = process.env.SHARE_KEY || loadKey()
+const cookieDays = 180
+
+function loadKey() {
+  if (!process.argv.includes('--new-key') && existsSync(keyPath)) {
+    const saved = readFileSync(keyPath, 'utf8').trim()
+    if (saved.length >= 16) return saved
+  }
+  const fresh = randomBytes(18).toString('base64url')
+  writeFileSync(keyPath, fresh + '\n')
+  return fresh
+}
 const cookieName = 'share_key'
 
 if (!existsSync(join(distDir, 'index.html'))) {
@@ -56,13 +70,15 @@ function cookieKey(req) {
   return match ? decodeURIComponent(match[1]) : ''
 }
 
-// files are small and fixed while sharing, so keep them gzipped in memory: the tunnel is slow
+// keep files gzipped in memory (the tunnel is the slow part); a file that changed on disk,
+// e.g. after `npm run set-default` or a rebuild, is read again on the next request
 const cache = new Map()
 function load(file) {
+  const mtime = statSync(file).mtimeMs
   let entry = cache.get(file)
-  if (!entry) {
+  if (!entry || entry.mtime !== mtime) {
     const raw = readFileSync(file)
-    entry = { raw, gzip: gzipSync(raw, { level: 9 }) }
+    entry = { raw, gzip: gzipSync(raw, { level: 9 }), mtime }
     cache.set(file, entry)
   }
   return entry
@@ -95,7 +111,7 @@ const server = createServer((req, res) => {
       return res.end('链接已失效')
     }
     res.writeHead(302, {
-      'Set-Cookie': `${cookieName}=${encodeURIComponent(key)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400`,
+      'Set-Cookie': `${cookieName}=${encodeURIComponent(key)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${cookieDays * 86400}`,
       Location: '/',
     })
     return res.end()
