@@ -14,6 +14,7 @@ import { zstdDecompressSync } from 'node:zlib'
 import type { Plugin } from 'vite'
 import { autoScanKeys, ensureDecryptedDir, loadKeyMap, resolveDbStorage, saveKeys, type DecryptStatus } from './wechatDecryptor'
 import { accountDirOf, imageKeyFor, imageKeyStatus, listPhotos, readPhoto } from './wechatMedia'
+import { readVoice } from './wechatVoice'
 
 /* ------------------------------ locate data ------------------------------ */
 
@@ -471,6 +472,26 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
 
   if (req.method !== 'GET') return sendJson(res, 405, { error: '只支持 GET 请求' })
+
+  // A voice message, decoded from WeChat's media database into a WAV.
+  if (url.pathname === '/voice') {
+    const dbStorage = resolveDbStorage(url.searchParams.get('dbStorage') ?? undefined)
+    const username = url.searchParams.get('username') ?? ''
+    const time = Number(url.searchParams.get('t'))
+    if (!dbStorage) return sendJson(res, 404, { error: '没有找到微信的 db_storage 目录' })
+    if (!isPrivateChat(username) || !Number.isFinite(time)) return sendJson(res, 400, { error: '缺少会话或时间' })
+    try {
+      const file = await readVoice(dbStorage, username, Math.round(time))
+      if (!file) return sendJson(res, 404, { error: '本机微信里没有这条语音（可能没有下载到这台电脑上）' })
+      res.statusCode = 200
+      res.setHeader('Content-Type', 'audio/wav')
+      res.setHeader('Cache-Control', 'private, max-age=86400')
+      res.end(file)
+      return
+    } catch (error) {
+      return sendJson(res, 500, { error: error instanceof Error ? error.message : '读取语音失败' })
+    }
+  }
 
   // Photos of one chat, read straight from WeChat's attachment folder.
   if (url.pathname === '/photos' || url.pathname === '/photo' || url.pathname === '/photo-key') {

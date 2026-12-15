@@ -130,3 +130,8 @@ export async function fetchPhotos(username: string) {
 export function photoUrl(username: string, id: string, size: 'thumb' | 'full') {
   return `/api/wechat/photo?${new URLSearchParams({ username, id, size })}`
 }
+
+/** A voice message as a WAV, looked up by its chat and send time. */
+export function voiceUrl(username: string, ts: number) {
+  return `/api/wechat/voice?${new URLSearchParams({ username, t: String(Math.round(ts / 1000)) })}`
+}

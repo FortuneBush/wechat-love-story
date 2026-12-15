@@ -257,17 +257,25 @@ export interface DecryptStatus {
   decryptedAt: string
 }
 
+/** The voice-message databases (message/media_N.db): large, so only decrypted when a voice is played. */
+export function mediaDbFiles(dbStorage: string): string[] {
+  const messageDir = join(dbStorage, 'message')
+  if (!existsSync(messageDir)) return []
+  return readdirSync(messageDir).filter((name) => /^media_\d+\.db$/.test(name)).map((name) => `message/${name}`)
+}
+
 /**
  * Decrypts the chat databases from `dbStorage` into the local cache, skipping files
  * whose source is unchanged since last run. Returns the cache dir (a decrypted layout).
+ * `only` limits it to some files (relative paths), e.g. the voice databases.
  */
-export function ensureDecryptedDir(dbStorage: string, keyMap: KeyMap): DecryptStatus {
+export function ensureDecryptedDir(dbStorage: string, keyMap: KeyMap, only?: string[]): DecryptStatus {
   mkdirSync(CACHE_DIR, { recursive: true })
   const manifestPath = join(CACHE_DIR, '.manifest.json')
   const manifest = (readJsonSafe(manifestPath) as Manifest | null) ?? {}
   const status: DecryptStatus = { dir: CACHE_DIR, decrypted: 0, reused: 0, missingKey: [], failed: [], decryptedAt: new Date().toISOString() }
 
-  for (const rel of dbFilesToDecrypt(dbStorage)) {
+  for (const rel of only ?? dbFilesToDecrypt(dbStorage)) {
     const src = join(dbStorage, rel)
     const dst = join(CACHE_DIR, rel)
     let stat: ReturnType<typeof statSync>

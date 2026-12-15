@@ -71,6 +71,7 @@ import {
 } from './lib/storage'
 import { loadDefaultArchive, snapshot, type ArchiveOrigin, type Snapshot } from './lib/snapshot'
 import { canSyncWeChat, fetchLatest, mergeLatest, resolveOrigin, saveDefaultArchive } from './lib/sync'
+import { voiceUrl } from './lib/wechatBridge'
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
 import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
@@ -815,6 +816,7 @@ function App() {
             readOnly={Boolean(snapshot)}
             onToggleBookmark={snapshot ? undefined : toggleBookmark}
             onSaveNote={snapshot ? undefined : saveNote}
+            voiceSource={syncTarget ? (message) => voiceUrl(syncTarget.username, message.ts) : undefined}
           />
         )
       default:

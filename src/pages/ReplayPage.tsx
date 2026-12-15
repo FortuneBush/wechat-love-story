@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowLeft, ArrowUpToLine, Bookmark, CalendarSearch, MessagesSquare, NotebookPen, Search, Shuffle, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowUpToLine, Bookmark, CalendarSearch, LoaderCircle, MessagesSquare, NotebookPen, Pause, Play, Search, Shuffle, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EmptyState, PageIntro, Segmented } from '../components/ui'
 import { messageKey } from '../lib/archive'
@@ -81,6 +81,7 @@ export default function ReplayPage({
   readOnly,
   onToggleBookmark,
   onSaveNote,
+  voiceSource,
 }: {
   messages: ChatMessage[]
   profile: Profile
@@ -93,7 +94,29 @@ export default function ReplayPage({
   readOnly?: boolean
   onToggleBookmark?: (message: ChatMessage) => void
   onSaveNote?: (date: string, text: string) => void
+  /** where a voice message can be played from; absent when the chat isn't on this computer */
+  voiceSource?: (message: ChatMessage) => string
 }) {
+  const audio = useRef<HTMLAudioElement | null>(null)
+  const [voice, setVoice] = useState<{ id: string; state: 'loading' | 'playing' | 'error' } | null>(null)
+  useEffect(() => () => audio.current?.pause(), [])
+  const playVoice = (message: ChatMessage) => {
+    if (!voiceSource) return
+    const player = audio.current ?? new Audio()
+    audio.current = player
+    if (voice?.id === message.id && voice.state === 'playing') {
+      player.pause()
+      setVoice(null)
+      return
+    }
+    player.pause()
+    setVoice({ id: message.id, state: 'loading' })
+    player.src = voiceSource(message)
+    player.onplaying = () => setVoice({ id: message.id, state: 'playing' })
+    player.onended = () => setVoice(null)
+    player.onerror = () => setVoice({ id: message.id, state: 'error' })
+    void player.play().catch(() => setVoice({ id: message.id, state: 'error' }))
+  }
   const bookmarked = useMemo(() => new Set(bookmarks ?? []), [bookmarks])
   const [favorites, setFavorites] = useState(false)
   const names = { me: profile.myName, partner: profile.partnerName }
@@ -331,7 +354,21 @@ export default function ReplayPage({
                       >
                         {!sameSender ? <span className="chat-avatar">{names[message.speaker].slice(0, 1)}</span> : <span className="chat-avatar spacer" />}
                         <div className="chat-bubble-wrap">
-                          <div className={`chat-bubble type-${message.type}`}>{highlight(message.content, contextMode ? query.trim() : '')}</div>
+                          <div className={`chat-bubble type-${message.type}`}>
+                            {message.type === 'voice' && voiceSource ? (
+                              <button
+                                type="button"
+                                className={`voice-play ${voice?.id === message.id ? voice.state : ''}`}
+                                aria-label={voice?.id === message.id && voice.state === 'playing' ? '暂停语音' : '播放语音'}
+                                title={voice?.id === message.id && voice.state === 'error' ? '这条语音没能播放（可能没有下载到这台电脑上）' : undefined}
+                                onClick={() => playVoice(message)}
+                              >
+                                {voice?.id === message.id && voice.state === 'loading' ? <LoaderCircle size={13} className="voice-spin" />
+                                  : voice?.id === message.id && voice.state === 'playing' ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+                              </button>
+                            ) : null}
+                            {highlight(message.content, contextMode ? query.trim() : '')}
+                          </div>
                           <span className="chat-time">{message.time}</span>
                           {(() => {
                             const saved = bookmarked.has(messageKey(message))
