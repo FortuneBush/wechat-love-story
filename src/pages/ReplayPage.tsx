@@ -1,6 +1,7 @@
-import { ArrowDownToLine, ArrowLeft, ArrowUpToLine, CalendarSearch, MessagesSquare, Search, Shuffle, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowUpToLine, Bookmark, CalendarSearch, MessagesSquare, NotebookPen, Search, Shuffle, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EmptyState, PageIntro, Segmented } from '../components/ui'
+import { messageKey } from '../lib/archive'
 import { formatLongDate, formatNumber } from '../lib/format'
 import { weekdayLabel } from '../lib/time'
 import type { ChatMessage, Profile, Speaker } from '../types'
@@ -34,15 +35,67 @@ function highlight(text: string, query: string): ReactNode {
   return parts
 }
 
+/** A day's note: shown under the date, editable in place. */
+function DayNote({ date, note, readOnly, onSave }: { date: string; note?: string; readOnly?: boolean; onSave?: (date: string, text: string) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(note ?? '')
+  useEffect(() => setDraft(note ?? ''), [note])
+  if (editing && onSave) {
+    return (
+      <form
+        className="day-note editing"
+        onSubmit={(event) => {
+          event.preventDefault()
+          onSave(date, draft.trim())
+          setEditing(false)
+        }}
+      >
+        <textarea autoFocus rows={2} maxLength={500} value={draft} placeholder="这一天发生了什么？写给以后的你们看" onChange={(event) => setDraft(event.target.value)} />
+        <div>
+          <button type="submit" className="primary-button">保存</button>
+          <button type="button" className="ghost-button" onClick={() => { setDraft(note ?? ''); setEditing(false) }}>取消</button>
+        </div>
+      </form>
+    )
+  }
+  if (note) {
+    return (
+      <div className="day-note">
+        <NotebookPen size={13} aria-hidden="true" />
+        <p>{note}</p>
+        {!readOnly && onSave ? <button type="button" className="text-button" onClick={() => setEditing(true)}>编辑</button> : null}
+      </div>
+    )
+  }
+  return !readOnly && onSave ? (
+    <button type="button" className="day-note-add" onClick={() => setEditing(true)}><NotebookPen size={12} /> 写一句备注</button>
+  ) : null
+}
+
 export default function ReplayPage({
   messages,
   profile,
   target,
+  bookmarks,
+  notes,
+  readOnly,
+  onToggleBookmark,
+  onSaveNote,
 }: {
   messages: ChatMessage[]
   profile: Profile
   target: ReplayTarget | null
+  /** message keys (see messageKey) */
+  bookmarks?: string[]
+  /** YYYY-MM-DD → note */
+  notes?: Record<string, string>
+  /** in a snapshot: bookmarks and notes are shown but can't be changed */
+  readOnly?: boolean
+  onToggleBookmark?: (message: ChatMessage) => void
+  onSaveNote?: (date: string, text: string) => void
 }) {
+  const bookmarked = useMemo(() => new Set(bookmarks ?? []), [bookmarks])
+  const [favorites, setFavorites] = useState(false)
   const names = { me: profile.myName, partner: profile.partnerName }
   const [window_, setWindow] = useState(() => ({ start: Math.max(0, messages.length - PAGE), end: messages.length }))
   const [highlightId, setHighlightId] = useState<string | null>(null)
@@ -98,6 +151,10 @@ export default function ReplayPage({
   }, [messages])
 
   const results = useMemo(() => {
+    if (favorites) {
+      const matched = messages.filter((message) => bookmarked.has(messageKey(message)))
+      return { total: matched.length, mine: matched.filter((message) => message.speaker === 'me').length, items: [...matched].reverse() }
+    }
     const needle = query.trim().toLowerCase()
     if (!needle) return null
     const matched = messages.filter((message) =>
@@ -108,7 +165,7 @@ export default function ReplayPage({
       mine: matched.filter((message) => message.speaker === 'me').length,
       items: matched.slice(-MAX_RESULTS).reverse(),
     }
-  }, [messages, query, speaker])
+  }, [messages, query, speaker, favorites, bookmarked])
 
   const visible = messages.slice(window_.start, window_.end)
   const showResults = Boolean(results) && !contextMode
@@ -169,6 +226,7 @@ export default function ReplayPage({
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value)
+                setFavorites(false)
                 setContextMode(false)
               }}
             />
@@ -180,6 +238,17 @@ export default function ReplayPage({
             onChange={setSpeaker}
             options={[{ value: 'all', label: '全部' }, { value: 'me', label: names.me }, { value: 'partner', label: names.partner }]}
           />
+
+          <button
+            type="button"
+            className={`favorites-toggle ${favorites ? 'active' : ''}`}
+            aria-pressed={favorites}
+            onClick={() => { setFavorites((value) => !value); setContextMode(false) }}
+          >
+            <Bookmark size={14} fill={favorites ? 'currentColor' : 'none'} aria-hidden="true" />
+            {favorites ? '正在看收藏' : '我们的收藏'}
+            <span>{formatNumber(bookmarked.size)}</span>
+          </button>
 
           <div className="replay-tool-group">
             <span className="replay-tool-label"><CalendarSearch size={14} /> 跳到某一天</span>
@@ -214,7 +283,7 @@ export default function ReplayPage({
           {showResults && results ? (
             <div className="replay-results">
               <div className="replay-results-head">
-                <strong>找到 {formatNumber(results.total)} 条包含「{query.trim()}」的消息</strong>
+                <strong>{favorites ? `收藏了 ${formatNumber(results.total)} 条消息` : `找到 ${formatNumber(results.total)} 条包含「${query.trim()}」的消息`}</strong>
                 <span>{results.total > MAX_RESULTS ? `显示最近 ${MAX_RESULTS} 条，` : ''}点击可查看上下文</span>
               </div>
               {results.items.length ? results.items.map((message) => (
@@ -231,13 +300,13 @@ export default function ReplayPage({
                   <span className="result-text">{highlight(message.content, query.trim())}</span>
                   <span className="result-time">{message.date} {message.time}</span>
                 </button>
-              )) : <EmptyState label="没有找到匹配的消息，换个词试试" />}
+              )) : <EmptyState label={favorites ? '还没有收藏。在聊天里把鼠标移到消息上，点书签图标收藏' : '没有找到匹配的消息，换个词试试'} />}
             </div>
           ) : (
             <>
               {results ? (
                 <button type="button" className="text-button replay-back" onClick={() => setContextMode(false)}>
-                  <ArrowLeft size={14} /> 返回搜索结果
+                  <ArrowLeft size={14} /> {favorites ? '返回收藏' : '返回搜索结果'}
                 </button>
               ) : null}
               <div className="chat-scroll" ref={listRef}>
@@ -251,7 +320,10 @@ export default function ReplayPage({
                   return (
                     <Fragment key={message.id}>
                       {newDay ? (
-                        <div className="chat-day"><span>{formatLongDate(message.date)} · {weekdayLabel(message.date)}</span></div>
+                        <div className="chat-day">
+                          <span>{formatLongDate(message.date)} · {weekdayLabel(message.date)}</span>
+                          <DayNote date={message.date} note={notes?.[message.date]} readOnly={readOnly} onSave={onSaveNote} />
+                        </div>
                       ) : null}
                       <div
                         data-id={message.id}
@@ -261,6 +333,22 @@ export default function ReplayPage({
                         <div className="chat-bubble-wrap">
                           <div className={`chat-bubble type-${message.type}`}>{highlight(message.content, contextMode ? query.trim() : '')}</div>
                           <span className="chat-time">{message.time}</span>
+                          {(() => {
+                            const saved = bookmarked.has(messageKey(message))
+                            if (readOnly || !onToggleBookmark) return saved ? <Bookmark size={13} className="chat-bookmark saved static" fill="currentColor" aria-label="已收藏" /> : null
+                            return (
+                              <button
+                                type="button"
+                                className={`chat-bookmark ${saved ? 'saved' : ''}`}
+                                aria-label={saved ? '取消收藏' : '收藏这条消息'}
+                                aria-pressed={saved}
+                                title={saved ? '取消收藏' : '收藏：会出现在「关键时刻」里'}
+                                onClick={() => onToggleBookmark(message)}
+                              >
+                                <Bookmark size={13} fill={saved ? 'currentColor' : 'none'} />
+                              </button>
+                            )
+                          })()}
                         </div>
                       </div>
                     </Fragment>

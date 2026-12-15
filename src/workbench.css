@@ -639,8 +639,149 @@ button.moment-row:hover .moment-content p {
   top: -12px;
   z-index: 1;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   padding: 14px 0 8px;
+}
+
+.day-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  max-width: min(520px, 92%);
+  padding: 8px 12px;
+  color: #5c4a1f;
+  background: #fdf6e3;
+  border: 1px solid #efdcaa;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  box-shadow: 0 6px 14px rgba(120, 90, 20, 0.06);
+}
+
+.day-note svg {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  color: var(--gold);
+}
+
+.day-note p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.day-note .text-button {
+  flex: 0 0 auto;
+  font-size: 11px;
+}
+
+.day-note.editing {
+  display: grid;
+  width: min(520px, 92%);
+}
+
+.day-note.editing textarea {
+  padding: 7px 9px;
+  color: var(--ink);
+  background: #fffdf7;
+  border: 1px solid #efdcaa;
+  border-radius: 7px;
+  font: inherit;
+  resize: vertical;
+}
+
+.day-note.editing div {
+  display: flex;
+  gap: 6px;
+}
+
+.day-note-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  color: #a6afa8;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 10px;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.chat-day:hover .day-note-add,
+.day-note-add:focus-visible {
+  opacity: 1;
+}
+
+.day-note-add:hover {
+  color: var(--gold);
+}
+
+.chat-bookmark {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-bottom: 1px;
+  padding: 0;
+  color: #b8c0ba;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.chat-line:hover .chat-bookmark,
+.chat-bookmark:focus-visible,
+.chat-bookmark.saved {
+  opacity: 1;
+}
+
+.chat-bookmark:hover {
+  color: var(--coral);
+}
+
+.chat-bookmark.saved {
+  color: var(--coral);
+}
+
+.chat-bookmark.static {
+  width: auto;
+  cursor: default;
+}
+
+.favorites-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 11px;
+  color: var(--muted-strong);
+  background: #f8f9f6;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.favorites-toggle span {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.favorites-toggle.active {
+  color: var(--coral);
+  background: var(--coral-soft);
+  border-color: #ecc9bf;
 }
 
 .chat-day span {
@@ -2591,4 +2732,155 @@ button.reply-median {
   .companion-legend {
     grid-template-columns: 1fr;
   }
+}
+
+/* festivals and on this day */
+.festival-panel,
+.on-this-day {
+  margin-bottom: 18px;
+}
+
+.festival-heading,
+.on-this-day-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--coral);
+}
+
+.festival-heading h2,
+.on-this-day-heading h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.festival-heading p,
+.on-this-day-heading p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.festival-scroll {
+  overflow-x: auto;
+  margin-top: 14px;
+}
+
+.festival-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.festival-table th,
+.festival-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.festival-table thead th {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.festival-table tbody th {
+  color: var(--muted-strong);
+  font-weight: 720;
+  text-align: left;
+}
+
+.festival-count {
+  min-width: 46px;
+  padding: 4px 8px;
+  color: #6d2c1f;
+  background: rgba(217, 121, 98, var(--heat, 0.3));
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 760;
+  font-variant-numeric: tabular-nums;
+}
+
+.festival-count:hover {
+  outline: 2px solid rgba(217, 121, 98, 0.45);
+}
+
+.festival-quiet,
+.festival-none {
+  color: #b8c0ba;
+}
+
+.on-this-day {
+  background: linear-gradient(135deg, #fffaf0, var(--surface));
+}
+
+.on-this-day-heading {
+  color: var(--gold);
+}
+
+.on-this-day-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.on-this-day-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--surface-strong);
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.on-this-day-card header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.on-this-day-card header strong {
+  font-size: 15px;
+}
+
+.on-this-day-card header span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.on-this-day-card ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.on-this-day-card li {
+  display: flex;
+  gap: 6px;
+}
+
+.on-this-day-card li b {
+  flex: 0 0 auto;
+  font-weight: 720;
+}
+
+.on-this-day-card li.mine b {
+  color: var(--teal);
+}
+
+.on-this-day-card li.partner b {
+  color: var(--coral);
+}
+
+.on-this-day-card .text-button {
+  justify-self: start;
 }

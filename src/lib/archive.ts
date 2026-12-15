@@ -1,4 +1,4 @@
-import type { ChatMessage, Profile } from '../types'
+import type { ArchiveExtras, ChatMessage, Milestone, Profile } from '../types'
 
 /** First and last date and the size of an archive, kept in its meta for the archive list. */
 export function archiveSpan(messages: ChatMessage[]) {
@@ -30,4 +30,32 @@ export function swapProfile(profile: Profile): Profile {
  */
 export function messageKey(message: Pick<ChatMessage, 'ts' | 'content'>) {
   return `${message.ts}|${message.content.slice(0, 24)}`
+}
+
+/** Bookmarked messages and day notes, as milestones for the moments timeline. */
+export function personalMilestones(messages: ChatMessage[], extras: ArchiveExtras, profile: Profile): Milestone[] {
+  const wanted = new Set(extras.bookmarks)
+  const milestones: Milestone[] = []
+  if (wanted.size) {
+    messages.forEach((message) => {
+      const key = messageKey(message)
+      if (!wanted.has(key)) return
+      milestones.push({
+        id: `bookmark-${key}`,
+        kind: 'bookmark',
+        date: message.date,
+        title: '收藏的一句话',
+        detail: `${message.speaker === 'me' ? profile.myName : profile.partnerName} 在 ${message.time} 说`,
+        quote: message.content,
+        speaker: message.speaker,
+        messageId: message.id,
+      })
+    })
+  }
+  Object.entries(extras.notes).forEach(([date, note]) => {
+    if (!note.trim()) return
+    const first = messages.find((message) => message.date === date)
+    milestones.push({ id: `note-${date}`, kind: 'note', date, title: '那天的备注', detail: note, messageId: first?.id })
+  })
+  return milestones
 }

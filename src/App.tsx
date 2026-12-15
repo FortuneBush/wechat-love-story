@@ -49,7 +49,8 @@ import { applyParticipantRoles, parseChatFile } from './lib/importer'
 import { buildInsights } from './lib/insights'
 import { buildMedia } from './lib/media'
 import { buildTrends } from './lib/trends'
-import { archiveSpan, swapProfile, swapSpeakers } from './lib/archive'
+import { archiveSpan, messageKey, personalMilestones, swapProfile, swapSpeakers } from './lib/archive'
+import { buildFestivalTable, buildOnThisDay } from './lib/calendar'
 import {
   deleteArchive,
   downloadBlob,
@@ -422,9 +423,32 @@ function App() {
   )
   const milestones = useMemo(() => {
     if (view !== 'moments' && view !== 'story' && view !== 'print' && view !== 'overview') return []
-    return buildMilestones(dayMessages, buildAnalytics(dayMessages, resolveRange(dayMessages, 'all', { start: '', end: '' })), viewProfile, dictionary)
+    const found = buildMilestones(dayMessages, buildAnalytics(dayMessages, resolveRange(dayMessages, 'all', { start: '', end: '' })), viewProfile, dictionary)
+    return [...found, ...personalMilestones(viewMessages, extras, viewProfile)]
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, dayMessages, viewProfile, dictionary, metrics])
+  }, [view, dayMessages, viewMessages, viewProfile, dictionary, extras, metrics])
+  const today = toDateString(new Date())
+  const onThisDay = useMemo(() => (view === 'overview' ? buildOnThisDay(viewMessages, today) : []), [view, viewMessages, today])
+  const festivals = useMemo(
+    () => (view === 'moments' ? buildFestivalTable(viewMessages, viewProfile) : undefined),
+    [view, viewMessages, viewProfile],
+  )
+
+  const toggleBookmark = useCallback((message: ChatMessage) => {
+    const key = messageKey(message)
+    const has = extras.bookmarks.includes(key)
+    updateArchive({ extras: { ...extras, bookmarks: has ? extras.bookmarks.filter((item) => item !== key) : [...extras.bookmarks, key] } })
+    showToast(has ? '已取消收藏' : '已收藏，会出现在「关键时刻」里')
+  }, [extras, updateArchive, showToast])
+
+  const saveNote = useCallback((date: string, text: string) => {
+    const notes = { ...extras.notes }
+    if (text) notes[date] = text
+    else delete notes[date]
+    updateArchive({ extras: { ...extras, notes } })
+    showToast(text ? '备注已保存' : '备注已删除')
+  }, [extras, updateArchive, showToast])
   // per-month changes and the time spent on each other; one cheap pass, used by several pages
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const trends = useMemo(() => buildTrends(filtered, analytics.spanDays), [filtered, analytics.spanDays, metrics])
@@ -725,6 +749,7 @@ function App() {
             totalMessages={messages.length}
             onOpenReplay={openReplay}
             onEditProfile={snapshot ? undefined : () => setView('settings')}
+            festivals={festivals}
             lastDate={messages[messages.length - 1]?.date}
           />
         )
@@ -773,7 +798,18 @@ function App() {
           />
         ) : null
       case 'replay':
-        return <ReplayPage messages={viewMessages} profile={viewProfile} target={replayTarget} />
+        return (
+          <ReplayPage
+            messages={viewMessages}
+            profile={viewProfile}
+            target={replayTarget}
+            bookmarks={extras.bookmarks}
+            notes={extras.notes}
+            readOnly={Boolean(snapshot)}
+            onToggleBookmark={snapshot ? undefined : toggleBookmark}
+            onSaveNote={snapshot ? undefined : saveNote}
+          />
+        )
       default:
         return (
           <OverviewPage
@@ -786,6 +822,7 @@ function App() {
             companion={companion}
             onOpenReplay={openReplay}
             onPlayStory={() => setView('story')}
+            onThisDay={onThisDay}
             storyLabel={storyYear ? `播放 ${storyYear} 年度回顾` : undefined}
           />
         )

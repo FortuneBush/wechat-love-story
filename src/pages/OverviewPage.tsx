@@ -26,6 +26,9 @@ import { formatDuration } from '../lib/media'
 import type { Companion } from '../lib/trends'
 import { weekdayLabel } from '../lib/time'
 import type { ChatAnalytics, Profile } from '../types'
+import OnThisDayPanel from '../components/OnThisDay'
+import type { OnThisDay } from '../lib/calendar'
+import { toDateString } from '../lib/time'
 
 type ChartMode = 'both' | 'me' | 'partner'
 
@@ -49,7 +52,10 @@ export default function OverviewPage({
   onOpenReplay,
   onPlayStory,
   storyLabel,
+  onThisDay,
 }: {
+  /** the same date in earlier years */
+  onThisDay?: OnThisDay[]
   analytics: ChatAnalytics
   /** `label` names the window compared against, e.g. 去年同期 */
   previous: { total: number; averagePerDay: number; label?: string } | null
@@ -124,6 +130,8 @@ export default function OverviewPage({
           context={<>{myName} {formatMinutes(analytics.replyMedian.me)} · {partnerName} {formatMinutes(analytics.replyMedian.partner)}</>}
         />
       </section>
+
+      {onThisDay?.length ? <OnThisDayPanel days={onThisDay} today={toDateString(new Date())} profile={profile} onOpenReplay={onOpenReplay} /> : null}
 
       {companion && companion.totalSeconds > 0 ? (
         <section className="panel companion-panel" aria-label="陪伴时间">

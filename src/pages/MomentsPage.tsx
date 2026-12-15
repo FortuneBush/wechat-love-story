@@ -1,5 +1,8 @@
 import {
+  Bookmark,
   CalendarHeart,
+  NotebookPen,
+  PartyPopper,
   Flag,
   Flame,
   Gift,
@@ -19,6 +22,8 @@ import { useMemo } from 'react'
 import { AnimatedNumber } from '../components/motion'
 import { EmptyState, PageIntro } from '../components/ui'
 import { formatLongDate, formatNumber } from '../lib/format'
+import { togetherWord } from '../lib/analytics'
+import { nextBirthdays, type FestivalRow } from '../lib/calendar'
 import { addDays, daysBetween, toDateString, weekdayLabel } from '../lib/time'
 import type { Milestone, MilestoneKind, Profile } from '../types'
 
@@ -33,21 +38,29 @@ const kindMeta: Record<MilestoneKind, { icon: LucideIcon; tone: 'mint' | 'coral'
   latenight: { icon: Moon, tone: 'lilac', label: '深夜' },
   phrase: { icon: Heart, tone: 'coral', label: '第一次' },
   call: { icon: PhoneCall, tone: 'gold', label: '通话' },
+  bookmark: { icon: Bookmark, tone: 'coral', label: '收藏' },
+  note: { icon: NotebookPen, tone: 'mint', label: '备注' },
 }
 
-function nextAnniversaries(anniversary: string, today: string) {
-  if (!anniversary) return []
+function nextAnniversaries(profile: Profile, today: string) {
+  const { anniversary } = profile
+  const candidates: Array<{ title: string; date: string }> = [...nextBirthdays(profile, today)]
+  if (!anniversary) {
+    return candidates
+      .map((item) => ({ ...item, daysLeft: daysBetween(today, item.date) }))
+      .sort((a, b) => a.daysLeft - b.daysLeft)
+  }
+  const word = togetherWord(profile)
   const passed = daysBetween(anniversary, today)
-  const candidates: Array<{ title: string; date: string }> = []
   const nextHundred = Math.max(100, Math.ceil((passed + 1) / 100) * 100)
-  candidates.push({ title: `在一起第 ${nextHundred} 天`, date: addDays(anniversary, nextHundred - 1) })
+  candidates.push({ title: `${word}第 ${nextHundred} 天`, date: addDays(anniversary, nextHundred - 1) })
   const [year, month, day] = anniversary.split('-').map(Number)
   const todayYear = Number(today.slice(0, 4))
   for (let offset = 0; offset <= 1; offset += 1) {
     const date = toDateString(new Date(todayYear + offset, month - 1, day))
     const years = todayYear + offset - year
     if (date > today && years > 0) {
-      candidates.push({ title: `在一起 ${years} 周年`, date })
+      candidates.push({ title: `${word} ${years} 周年`, date })
       break
     }
   }
@@ -65,7 +78,10 @@ export default function MomentsPage({
   onOpenReplay,
   onEditProfile,
   lastDate,
+  festivals,
 }: {
+  /** how much you talked on festivals and birthdays, year by year */
+  festivals?: { years: number[]; rows: FestivalRow[] }
   milestones: Milestone[]
   profile: Profile
   firstDate: string
@@ -77,7 +93,7 @@ export default function MomentsPage({
 }) {
   const names = { me: profile.myName, partner: profile.partnerName }
   const today = toDateString(new Date())
-  const upcoming = useMemo(() => nextAnniversaries(profile.anniversary, today), [profile.anniversary, today])
+  const upcoming = useMemo(() => nextAnniversaries(profile, today), [profile, today])
   const togetherDays = profile.anniversary ? daysBetween(profile.anniversary, today) + 1 : 0
   const knownDays = firstDate ? daysBetween(firstDate, today) + 1 : 0
 
@@ -102,7 +118,7 @@ export default function MomentsPage({
       <section className="moments-summary">
         <div className="summary-card hero">
           <Heart size={18} fill="currentColor" aria-hidden="true" />
-          <span>{profile.anniversary ? '在一起' : '认识'}</span>
+          <span>{profile.anniversary ? togetherWord(profile) : '认识'}</span>
           <strong><AnimatedNumber value={profile.anniversary ? togetherDays : knownDays} /><small> 天</small></strong>
           <em>{profile.anniversary ? `从 ${formatLongDate(profile.anniversary)} 开始` : `从第一条消息 ${formatLongDate(firstDate)} 算起`}</em>
         </div>
@@ -112,7 +128,7 @@ export default function MomentsPage({
           <em>平均每天 {knownDays ? formatNumber(totalMessages / knownDays) : 0} 条</em>
         </div>
         <div className="summary-card countdown">
-          <span><Gift size={14} /> {upcoming.length || onEditProfile ? '下一个纪念日' : '档案记录到'}</span>
+          <span><Gift size={14} /> {upcoming.length || onEditProfile ? '下一个重要的日子' : '档案记录到'}</span>
           {upcoming.length ? (
             <>
               <strong>{upcoming[0].daysLeft === 0 ? '就是今天' : <>{upcoming[0].daysLeft}<small> 天后</small></>}</strong>
@@ -121,7 +137,7 @@ export default function MomentsPage({
           ) : onEditProfile ? (
             <>
               <strong className="muted-strong">未设置</strong>
-              <button type="button" className="text-button" onClick={onEditProfile}>去设置在一起的日子 <MoveRight size={13} /></button>
+              <button type="button" className="text-button" onClick={onEditProfile}>去设置纪念日和生日 <MoveRight size={13} /></button>
             </>
           ) : (
             <>
@@ -131,6 +147,52 @@ export default function MomentsPage({
           )}
         </div>
       </section>
+
+      {festivals?.rows.length ? (
+        <section className="panel festival-panel">
+          <div className="festival-heading">
+            <PartyPopper size={17} aria-hidden="true" />
+            <div>
+              <h2>节日里的你们</h2>
+              <p>每个节日和生日那天聊了多少；点数字回到那一天。</p>
+            </div>
+          </div>
+          <div className="festival-scroll">
+            <table className="festival-table">
+              <thead>
+                <tr><th scope="col">节日</th>{festivals.years.map((year) => <th key={year} scope="col">{year}</th>)}</tr>
+              </thead>
+              <tbody>
+                {festivals.rows.map((row) => {
+                  const max = Math.max(1, ...row.cells.map((cell) => cell.count))
+                  return (
+                    <tr key={row.key}>
+                      <th scope="row">{row.label}</th>
+                      {row.cells.map((cell) => (
+                        <td key={cell.year}>
+                          {cell.count < 0 ? <span className="festival-none">—</span> : cell.count === 0 ? (
+                            <span className="festival-quiet" title={`${formatLongDate(cell.date)}：这一天没有聊天`}>0</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="festival-count"
+                              style={{ ['--heat' as string]: String(0.18 + (cell.count / max) * 0.82) }}
+                              title={`${formatLongDate(cell.date)} · ${weekdayLabel(cell.date)}`}
+                              onClick={() => onOpenReplay(cell.messageId ? { messageId: cell.messageId } : { date: cell.date })}
+                            >
+                              {formatNumber(cell.count)}
+                            </button>
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       {byYear.length ? (
         <section className="timeline">

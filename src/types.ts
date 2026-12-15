@@ -164,6 +164,8 @@ export type MilestoneKind =
   | 'latenight'
   | 'phrase'
   | 'call'
+  | 'bookmark'
+  | 'note'
 
 export interface Milestone {
   id: string
