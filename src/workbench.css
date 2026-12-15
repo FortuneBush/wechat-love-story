@@ -2884,3 +2884,163 @@ button.reply-median {
 .on-this-day-card .text-button {
   justify-self: start;
 }
+
+/* photo wall */
+.photos-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 18px;
+  color: var(--muted-strong);
+  font-size: 13px;
+}
+
+.photos-status strong {
+  color: var(--ink);
+}
+
+.photos-status p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.photos-spin {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--gold);
+  animation: sync-spin 2.4s linear infinite;
+}
+
+.photos-summary {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.photos-summary b {
+  color: var(--ink);
+}
+
+.photo-month {
+  margin-bottom: 26px;
+}
+
+.photo-month header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.photo-month h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.photo-month header span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.photo-month header .text-button {
+  margin-left: auto;
+}
+
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 6px;
+}
+
+.photo-tile {
+  overflow: hidden;
+  aspect-ratio: 1;
+  padding: 0;
+  background: var(--line-soft);
+  border: 0;
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+
+.photo-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.25s ease;
+}
+
+.photo-tile:hover img {
+  transform: scale(1.05);
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 48px 72px 80px;
+  background: rgba(14, 18, 16, 0.9);
+}
+
+.lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 6px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  object-fit: contain;
+}
+
+.lightbox-bar {
+  position: absolute;
+  right: 0;
+  bottom: 22px;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+}
+
+.lightbox-bar .text-button {
+  color: #fff;
+}
+
+.lightbox-nav,
+.lightbox-close {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.lightbox-nav:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.lightbox-nav.prev {
+  top: 50%;
+  left: 16px;
+}
+
+.lightbox-nav.next {
+  top: 50%;
+  right: 16px;
+}
+
+.lightbox-close {
+  top: 16px;
+  right: 16px;
+}

@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { zstdDecompressSync } from 'node:zlib'
 import type { Plugin } from 'vite'
 import { autoScanKeys, ensureDecryptedDir, loadKeyMap, resolveDbStorage, saveKeys, type DecryptStatus } from './wechatDecryptor'
+import { accountDirOf, imageKeyFor, imageKeyStatus, listPhotos, readPhoto } from './wechatMedia'
 
 /* ------------------------------ locate data ------------------------------ */
 
@@ -470,6 +471,33 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
 
   if (req.method !== 'GET') return sendJson(res, 405, { error: '只支持 GET 请求' })
+
+  // Photos of one chat, read straight from WeChat's attachment folder.
+  if (url.pathname === '/photos' || url.pathname === '/photo' || url.pathname === '/photo-key') {
+    const dbStorage = resolveDbStorage(url.searchParams.get('dbStorage') ?? undefined)
+    if (!dbStorage) return sendJson(res, 404, { error: '没有找到微信的 db_storage 目录，照片墙需要本机微信的数据。' })
+    const account = accountDirOf(dbStorage)
+    if (url.pathname === '/photo-key') {
+      // the first time the keys are worked out in the background; the page polls this
+      const status = imageKeyStatus(account)
+      if (status === 'missing') void imageKeyFor(account)
+      return sendJson(res, 200, { status: status === 'missing' ? 'working' : status })
+    }
+    const username = url.searchParams.get('username') ?? ''
+    if (!isPrivateChat(username)) return sendJson(res, 400, { error: '只支持一对一的私聊会话' })
+    if (url.pathname === '/photos') return sendJson(res, 200, { months: listPhotos(account, username) })
+    try {
+      const photo = await readPhoto(account, username, url.searchParams.get('id') ?? '', url.searchParams.get('size') === 'full' ? 'full' : 'thumb')
+      if (!photo) return sendJson(res, 404, { error: '这张照片无法读取' })
+      res.statusCode = 200
+      res.setHeader('Content-Type', photo.mime)
+      res.setHeader('Cache-Control', 'private, max-age=86400')
+      res.end(photo.data)
+      return
+    } catch (error) {
+      return sendJson(res, 500, { error: error instanceof Error ? error.message : '读取照片失败' })
+    }
+  }
 
   // Report what data sources are available without decrypting anything.
   if (url.pathname === '/status') {

@@ -108,3 +108,25 @@ export async function autoImportKeys() {
   if (!response.ok) throw new Error(body.error ?? `自动取密钥失败（${response.status}）`)
   return body as { added: number; total: number; scanned: number }
 }
+
+/* --------------------------------- photos -------------------------------- */
+
+export interface PhotoMonth {
+  month: string
+  photos: Array<{ id: string; time: number }>
+}
+
+/** 'ready' once the image keys are known; the first time they take a couple of minutes to work out. */
+export async function fetchPhotoKeyStatus() {
+  const body = await request('/photo-key', {}) as { status: 'ready' | 'working' }
+  return body.status
+}
+
+export async function fetchPhotos(username: string) {
+  const body = await request('/photos', { username }) as { months: PhotoMonth[] }
+  return body.months
+}
+
+export function photoUrl(username: string, id: string, size: 'thumb' | 'full') {
+  return `/api/wechat/photo?${new URLSearchParams({ username, id, size })}`
+}

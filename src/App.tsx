@@ -10,6 +10,7 @@ import {
   Download,
   Heart,
   ImageDown,
+  Images,
   LayoutDashboard,
   MessageCircle,
   MessageSquareQuote,
@@ -76,6 +77,7 @@ import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
 import LanguagePage from './pages/LanguagePage'
 import MediaPage from './pages/MediaPage'
 import MomentsPage from './pages/MomentsPage'
+import PhotosPage from './pages/PhotosPage'
 import PrintReport from './pages/PrintReport'
 import RhythmPage from './pages/RhythmPage'
 import StoryPage from './pages/StoryPage'
@@ -83,7 +85,7 @@ import TrendsPage from './pages/TrendsPage'
 import SettingsPage, { type ArchiveEntry } from './pages/SettingsPage'
 import type { ArchiveExtras, ChatImportResult, ChatMessage, Dictionary, LanguageAnalytics, MetricSettings, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
+export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'photos' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
 
 const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
@@ -92,6 +94,7 @@ const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 
   { id: 'rhythm', label: '互动节奏', icon: Activity, group: 'analysis' },
   { id: 'language', label: '语言线索', icon: MessageSquareQuote, group: 'analysis' },
   { id: 'media', label: '声音与画面', icon: AudioLines, group: 'analysis' },
+  { id: 'photos', label: '照片墙', icon: Images, group: 'analysis' },
   { id: 'moments', label: '关键时刻', icon: Sparkles, group: 'analysis' },
   { id: 'replay', label: '聊天回放', icon: MessagesSquare, group: 'analysis' },
   { id: 'import', label: '导入聊天', icon: Upload, group: 'manage' },
@@ -100,7 +103,8 @@ const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 
 
 // An offline snapshot is read-only: no importing, no settings, no browser storage.
 // Evaluated on use, not at module load: an encrypted snapshot only exists after it is unlocked.
-const visibleNav = () => (snapshot ? allNavItems.filter((item) => item.group === 'analysis') : allNavItems)
+// The photo wall reads this computer's WeChat, which a snapshot doesn't have.
+const visibleNav = () => (snapshot ? allNavItems.filter((item) => item.group === 'analysis' && item.id !== 'photos') : allNavItems)
 
 const viewTitles: Record<AppView, string> = {
   overview: '消息总览',
@@ -109,6 +113,7 @@ const viewTitles: Record<AppView, string> = {
   rhythm: '互动节奏',
   language: '语言线索',
   media: '声音与画面',
+  photos: '照片墙',
   moments: '关键时刻',
   replay: '聊天回放',
   import: '导入聊天',
@@ -740,6 +745,8 @@ function App() {
         ) : <LanguageSkeleton count={filtered.length} />
       case 'media':
         return media ? <MediaPage media={media} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} /> : null
+      case 'photos':
+        return <PhotosPage origin={syncTarget} profile={viewProfile} onOpenReplay={openReplay} />
       case 'moments':
         return (
           <MomentsPage
