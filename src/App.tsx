@@ -1,5 +1,6 @@
 import {
   Activity,
+  BookHeart,
   ArrowLeftRight,
   ChevronsUpDown,
   AudioLines,
@@ -80,13 +81,14 @@ import MediaPage from './pages/MediaPage'
 import MomentsPage from './pages/MomentsPage'
 import PhotosPage from './pages/PhotosPage'
 import PrintReport from './pages/PrintReport'
+import YearbookPage from './pages/YearbookPage'
 import RhythmPage from './pages/RhythmPage'
 import StoryPage from './pages/StoryPage'
 import TrendsPage from './pages/TrendsPage'
 import SettingsPage, { type ArchiveEntry } from './pages/SettingsPage'
 import type { ArchiveExtras, ChatImportResult, ChatMessage, Dictionary, LanguageAnalytics, MetricSettings, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'photos' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
+export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'photos' | 'moments' | 'replay' | 'import' | 'settings' | 'print' | 'yearbook'
 
 const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
@@ -120,6 +122,7 @@ const viewTitles: Record<AppView, string> = {
   import: '导入聊天',
   settings: '设置',
   print: '打印版',
+  yearbook: '年鉴',
 }
 
 function formatSyncTime(iso: string) {
@@ -129,7 +132,7 @@ function formatSyncTime(iso: string) {
 
 function viewFromHash(): AppView {
   const id = window.location.hash.replace(/^#\/?/, '').split('?')[0]
-  if (id === 'print') return 'print'
+  if (id === 'print' || id === 'yearbook') return id
   return visibleNav().some((item) => item.id === id) ? (id as AppView) : 'overview'
 }
 
@@ -400,6 +403,7 @@ function App() {
     }
   }, [dayMessages, range, window_])
   const storyYear = rangeYear(range)
+  const [yearbookYear, setYearbookYear] = useState(() => Number(new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('year')) || 0)
   const years = useMemo(() => archiveYears(dayMessages), [dayMessages])
   // word segmentation is the slowest step, so only run it when a page needs it
   const needsLanguage = view === 'language' || view === 'story' || view === 'print' || shareOpen
@@ -428,7 +432,7 @@ function App() {
     [view, filtered, analytics.spanDays],
   )
   const milestones = useMemo(() => {
-    if (view !== 'moments' && view !== 'story' && view !== 'print' && view !== 'overview') return []
+    if (view !== 'moments' && view !== 'story' && view !== 'print' && view !== 'overview' && view !== 'yearbook') return []
     const found = buildMilestones(dayMessages, buildAnalytics(dayMessages, resolveRange(dayMessages, 'all', { start: '', end: '' })), viewProfile, dictionary)
     return [...found, ...personalMilestones(viewMessages, extras, viewProfile)]
       .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
@@ -470,8 +474,8 @@ function App() {
   }, [profile.anniversary, messages])
 
   const shareData = useMemo(
-    () => (language ? { analytics, language, profile: viewProfile, togetherDays, callSeconds: companion.callSeconds } : null),
-    [analytics, language, viewProfile, togetherDays, companion.callSeconds],
+    () => (language ? { analytics, language, profile: viewProfile, togetherDays, callSeconds: companion.callSeconds, year: storyYear, previousTotal: previous?.total ?? null } : null),
+    [analytics, language, viewProfile, togetherDays, companion.callSeconds, storyYear, previous],
   )
 
   /* -------------------------------- actions -------------------------------- */
@@ -789,6 +793,29 @@ function App() {
             onGoImport={() => setView('import')}
           />
         )
+      case 'yearbook': {
+        const year = yearbookYear || storyYear || years[0] || new Date().getFullYear()
+        const yearMessages = dayMessages.filter((message) => message.date.startsWith(String(year)))
+        const before = previousWindow(resolveRange(dayMessages, `y${year}`, customRange), `y${year}`)
+        const previousTotal = before && dayMessages.length && before.start >= dayMessages[0].date ? filterByWindow(dayMessages, before).length : null
+        return (
+          <YearbookPage
+            year={year}
+            years={years}
+            messages={yearMessages}
+            previousTotal={previousTotal || null}
+            profile={viewProfile}
+            extras={extras}
+            milestones={milestones}
+            photosOrigin={syncTarget}
+            onChangeYear={(next) => {
+              window.history.replaceState(null, '', `#/yearbook?year=${next}`)
+              setYearbookYear(next)
+            }}
+            onBack={() => setView('overview')}
+          />
+        )
+      }
       case 'print':
         return language ? (
           <PrintReport
@@ -843,11 +870,11 @@ function App() {
 
   const mainRef = useRef<HTMLElement>(null)
   const scrolled = useScrolled()
-  useScrollReveal(mainRef, view !== 'print')
-  usePointerGlow(view !== 'print')
+  useScrollReveal(mainRef, view !== 'print' && view !== 'yearbook')
+  usePointerGlow(view !== 'print' && view !== 'yearbook')
 
   return (
-    <div className={`app-shell ${view === 'print' ? 'print-mode' : ''} ${snapshot ? 'snapshot-mode' : ''}`}>
+    <div className={`app-shell ${view === 'print' || view === 'yearbook' ? 'print-mode' : ''} ${snapshot ? 'snapshot-mode' : ''}`}>
       <aside className="sidebar">
         <div className="brand-lockup">
           <div className="brand-mark">
@@ -975,6 +1002,21 @@ function App() {
                 <button className="secondary-button" type="button" onClick={() => setShareOpen(true)} disabled={!analytics.totalMessages}>
                   <ImageDown size={15} aria-hidden="true" />
                   <span className="hide-narrow">纪念卡片</span>
+                </button>
+                <button
+                  className="icon-button"
+                  type="button"
+                  onClick={() => {
+                    const year = storyYear ?? years[0]
+                    setYearbookYear(year)
+                    setView('yearbook')
+                    window.history.replaceState(null, '', `#/yearbook?year=${year}`)
+                  }}
+                  disabled={!years.length}
+                  aria-label="生成年鉴"
+                  data-tooltip={`生成 ${storyYear ?? years[0] ?? ''} 年鉴（可打印 / 存为 PDF）`}
+                >
+                  <BookHeart size={17} aria-hidden="true" />
                 </button>
                 <button className="icon-button" type="button" onClick={handleExport} aria-label="导出分析报告" data-tooltip="导出分析报告 JSON">
                   <Download size={17} aria-hidden="true" />

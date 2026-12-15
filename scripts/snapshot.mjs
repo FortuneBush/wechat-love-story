@@ -20,6 +20,7 @@
  *   --anniversary    YYYY-MM-DD, enables anniversaries and countdown
  *   --from / --to    YYYY-MM-DD, initial analysis range (default: whole archive); the PDF uses it too
  *   --pdf            also print a PDF
+ *   --yearbook       YYYY: also print that year's yearbook as a PDF (a cover and a page per month)
  *   --as-default     instead of exporting, make this chat the one the local site opens with
  *                    (writes local/default-archive.json, which git ignores; `npm run set-default`)
  *   --browser        path to msedge.exe / chrome.exe (auto-detected on Windows)
@@ -56,6 +57,7 @@ const { values: args } = parseArgs({
     from: { type: 'string' },
     to: { type: 'string' },
     pdf: { type: 'boolean', default: false },
+    yearbook: { type: 'string' },
     'as-default': { type: 'boolean', default: false },
     password: { type: 'string' },
     hint: { type: 'string' },
@@ -336,7 +338,7 @@ function findBrowser() {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
-async function printPdf(sourcePath, pdfPath) {
+async function printPdf(sourcePath, pdfPath, route = '#/print') {
   const browserPath = findBrowser()
   if (!browserPath) fail('没有找到 Edge 或 Chrome，用 --browser 指定浏览器路径，或直接在浏览器里打开网页快照后「打印 → 另存为 PDF」')
   const profileDir = await mkdtemp(join(tmpdir(), 'vca-browser-'))
@@ -388,7 +390,7 @@ async function printPdf(sourcePath, pdfPath) {
       socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
     })
 
-    const url = `${pathToFileURL(sourcePath).href}#/print`
+    const url = `${pathToFileURL(sourcePath).href}${route}`
     const { targetId } = await send('Target.createTarget', { url })
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1800, deviceScaleFactor: 1, mobile: false }, sessionId)
@@ -404,7 +406,8 @@ async function printPdf(sourcePath, pdfPath) {
 
     const { data: pdf } = await send('Page.printToPDF', {
       printBackground: true,
-      preferCSSPageSize: false,
+      // the yearbook sets its own A4 pages; the report is one long 1280 px wide sheet per page
+      preferCSSPageSize: route.startsWith('#/yearbook'),
       paperWidth: 1280 / 96,
       paperHeight: 1800 / 96,
       marginTop: 0,
@@ -443,6 +446,32 @@ if (args.pdf) {
     fail(`PDF 生成失败：${error instanceof Error ? error.message : error}`)
   }
   step(`PDF：${pdfPath}`)
+}
+
+if (args.yearbook) {
+  const year = Number(args.yearbook)
+  if (!/^\d{4}$/.test(args.yearbook) || year < Number(firstDate.slice(0, 4)) || year > Number(lastDate.slice(0, 4))) {
+    fail(`--yearbook 需要档案里有的年份（${firstDate.slice(0, 4)}–${lastDate.slice(0, 4)}）`)
+  }
+  step(`生成 ${year} 年鉴 PDF`)
+  const yearbookPath = join(outDir, `${profile.myName}与${profile.partnerName}的${year}年鉴.pdf`.replace(/[\\/:*?"<>|]/g, '_'))
+  try {
+    if (password) {
+      const plainDir = await mkdtemp(join(tmpdir(), 'vca-plain-'))
+      const plainPath = join(plainDir, 'report.html')
+      try {
+        await writeFile(plainPath, plainHtml())
+        await printPdf(plainPath, yearbookPath, `#/yearbook?year=${year}`)
+      } finally {
+        await rm(plainDir, { recursive: true, force: true })
+      }
+    } else {
+      await printPdf(htmlPath, yearbookPath, `#/yearbook?year=${year}`)
+    }
+  } catch (error) {
+    fail(`年鉴 PDF 生成失败：${error instanceof Error ? error.message : error}`)
+  }
+  step(`年鉴：${yearbookPath}`)
 }
 
 console.log(password

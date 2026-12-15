@@ -3077,3 +3077,371 @@ button.reply-median {
 .voice-spin {
   animation: sync-spin 900ms linear infinite;
 }
+
+.card-templates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.card-templates .form-hint {
+  margin-left: 6px;
+}
+
+/* yearbook (#/yearbook) — screen preview and print */
+.yearbook {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px 24px 60px;
+}
+
+.yb-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  color: var(--teal);
+  background: rgba(251, 252, 249, 0.94);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  backdrop-filter: blur(6px);
+}
+
+.yb-toolbar strong {
+  color: var(--ink);
+}
+
+.yb-toolbar select {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.yb-toolbar span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.yb-toolbar .primary-button {
+  margin-left: auto;
+}
+
+.yb-loading {
+  color: var(--muted);
+  text-align: center;
+}
+
+.yb-cover {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 1180px;
+  padding: 90px 80px;
+  color: #fff;
+  background:
+    radial-gradient(circle at 85% 12%, rgba(255, 196, 170, 0.5), transparent 45%),
+    radial-gradient(circle at 10% 90%, rgba(216, 162, 78, 0.28), transparent 42%),
+    linear-gradient(160deg, #3b2330 0%, #7a3f45 55%, #c26c56 100%);
+  border-radius: 18px;
+}
+
+.yb-cover-mark {
+  display: grid;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 28px;
+  place-items: center;
+  color: #ffd9cf;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+}
+
+.yb-eyebrow {
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.yb-cover h1 {
+  margin: 10px 0 0;
+  font-size: 170px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.yb-names {
+  margin: 12px 0 64px;
+  color: #ffd9c7;
+  font-size: 34px;
+  font-weight: 760;
+}
+
+.yb-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 40px;
+  margin: 0;
+}
+
+.yb-facts div {
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.yb-facts dt {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 14px;
+}
+
+.yb-facts dd {
+  margin: 6px 0 0;
+  font-size: 26px;
+  font-weight: 760;
+}
+
+.yb-month {
+  margin-top: 28px;
+  padding: 40px 44px;
+  background: var(--surface-strong);
+  border: 1px solid var(--line-soft);
+  border-radius: 18px;
+}
+
+.yb-month header {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+.yb-month-number {
+  color: var(--coral);
+  font-size: 72px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.yb-month h2 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.yb-month header p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.yb-month-body {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 32px;
+}
+
+.yb-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.yb-weekday {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.yb-day {
+  padding: 6px 0;
+  color: #b3bcb5;
+  background: #f4f6f2;
+  border-radius: 6px;
+}
+
+.yb-day.on {
+  color: #fff;
+  background: rgba(39, 116, 105, var(--heat, 0.4));
+  font-weight: 700;
+}
+
+.yb-balance {
+  display: flex;
+  gap: 4px;
+  margin-top: 16px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.yb-balance span {
+  overflow: hidden;
+  padding: 6px 8px;
+  color: #fff;
+  background: var(--teal);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.yb-balance span + span {
+  background: var(--coral);
+}
+
+.yb-words,
+.yb-sweet {
+  margin: 14px 0 0;
+  color: var(--muted-strong);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.yb-words b {
+  display: block;
+  color: var(--ink);
+}
+
+.yb-sweet {
+  color: var(--coral);
+  font-weight: 700;
+}
+
+.yb-right {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.yb-right blockquote {
+  margin: 0;
+  padding: 14px 18px;
+  background: #f1f7f4;
+  border-left: 4px solid var(--teal);
+  border-radius: 10px;
+}
+
+.yb-right blockquote.partner {
+  background: #fbf1ed;
+  border-left-color: var(--coral);
+}
+
+.yb-right blockquote p {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.yb-right cite {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.yb-note {
+  padding: 12px 16px;
+  color: #5c4a1f;
+  background: #fdf6e3;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.yb-note b {
+  margin-right: 8px;
+}
+
+.yb-photos {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  margin-top: 24px;
+}
+
+.yb-photos img {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.yb-moments ol {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.yb-moments li {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.yb-moments time {
+  color: var(--coral);
+  font-weight: 760;
+}
+
+.yb-moments li div {
+  display: grid;
+  gap: 2px;
+}
+
+.yb-moments li span {
+  color: var(--muted-strong);
+}
+
+.yb-footer {
+  margin: 30px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+@media print {
+  .yb-toolbar {
+    display: none;
+  }
+
+  .yearbook {
+    max-width: none;
+    padding: 0;
+  }
+
+  .yb-cover,
+  .yb-month {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  .yb-cover {
+    min-height: 100vh;
+  }
+}
+
+/* a named page, so the other print views keep their own margins */
+.yearbook {
+  page: yearbook;
+}
+
+@page yearbook {
+  size: A4;
+  margin: 0;
+}
