@@ -16,6 +16,8 @@ export function buildInsights(
   profile: Profile,
   previousTotal: number | null,
   companion?: Companion,
+  /** what the previous window is called, e.g. 上一段时间 or 去年同期 */
+  previousLabel = '上一段时间',
 ): Insight[] {
   const insights: Insight[] = []
   const { myName, partnerName } = profile
@@ -94,8 +96,8 @@ export function buildInsights(
         id: 'trend',
         tone: change > 0 ? 'coral' : 'gold',
         title: analytics.totalMessages >= previousTotal * 3
-          ? `是上一段时间的 ${Math.round(analytics.totalMessages / previousTotal)} 倍`
-          : change > 0 ? `比上一段时间多聊了 ${change}%` : `比上一段时间少了 ${Math.abs(change)}%`,
+          ? `是${previousLabel}的 ${Math.round(analytics.totalMessages / previousTotal)} 倍`
+          : change > 0 ? `比${previousLabel}多聊了 ${change}%` : `比${previousLabel}少了 ${Math.abs(change)}%`,
         body: change > 0 ? '最近的话变多了，关系的热度在往上走。' : '也许是一起相处的时间多了，也许只是忙，记得多问一句近况。',
       })
     }

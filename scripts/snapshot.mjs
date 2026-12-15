@@ -138,7 +138,11 @@ async function readFromWeChat(query) {
     fail(`「${query}」匹配到多个联系人，请写得更完整或直接用 wxid：\n${matches.slice(0, 8).map((session) => `  ${session.name}（${session.username}）`).join('\n')}`)
   }
   const result = wechat.extractChat(dir, matches[0].username)
-  return { text: JSON.stringify(result), name: `chat_${result.session.name}.json` }
+  return {
+    text: JSON.stringify(result),
+    name: `chat_${result.session.name}.json`,
+    origin: { kind: 'wechat', username: result.session.username, name: result.session.name },
+  }
 }
 
 const lib = await loadLibrary([
@@ -195,7 +199,8 @@ if (args['as-default']) {
   const localDir = join(root, 'local')
   await mkdir(localDir, { recursive: true })
   const defaultPath = join(localDir, 'default-archive.json')
-  await writeFile(defaultPath, JSON.stringify(payload))
+  // the contact's wxid lets the page pull in new messages later; shareable snapshots never carry it
+  await writeFile(defaultPath, JSON.stringify(source.origin ? { ...payload, origin: source.origin } : payload))
   step(`默认档案：${defaultPath}`)
   console.log('\n✔ 完成。重新打开 npm run dev 的页面，没有手动导入过别的档案时就会直接显示这份数据。\n')
   process.exit(0)

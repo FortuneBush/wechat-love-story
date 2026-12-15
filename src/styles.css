@@ -269,6 +269,45 @@ select {
   gap: 2px;
 }
 
+.sync-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-strong);
+  color: var(--teal);
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.sync-button:hover:not(:disabled) {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.sync-button:disabled {
+  cursor: progress;
+}
+
+.sync-button.syncing svg {
+  animation: sync-spin 900ms linear infinite;
+}
+
+@keyframes sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-button.syncing svg {
+    animation-duration: 2.4s;
+  }
+}
+
 .main-content {
   min-width: 0;
 }

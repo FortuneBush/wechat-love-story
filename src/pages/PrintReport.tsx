@@ -40,7 +40,7 @@ export default function PrintReport({
   totalMessages,
 }: {
   analytics: ChatAnalytics
-  previous: { total: number; averagePerDay: number } | null
+  previous: { total: number; averagePerDay: number; label?: string } | null
   language: LanguageAnalytics
   media: MediaAnalytics | null
   trends: Trends

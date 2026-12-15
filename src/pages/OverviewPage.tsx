@@ -48,9 +48,11 @@ export default function OverviewPage({
   companion,
   onOpenReplay,
   onPlayStory,
+  storyLabel,
 }: {
   analytics: ChatAnalytics
-  previous: { total: number; averagePerDay: number } | null
+  /** `label` names the window compared against, e.g. 去年同期 */
+  previous: { total: number; averagePerDay: number; label?: string } | null
   profile: Profile
   insights: Insight[]
   controls: ReactNode
@@ -60,6 +62,8 @@ export default function OverviewPage({
   companion?: Companion
   onOpenReplay: (target: { messageId?: string; date?: string }) => void
   onPlayStory?: () => void
+  /** Text on the recap button, e.g. 播放 2025 年度回顾 */
+  storyLabel?: string
 }) {
   const { myName, partnerName } = profile
   const [chartMode, setChartMode] = useState<ChartMode>('both')
@@ -83,6 +87,7 @@ export default function OverviewPage({
         callSeconds={companion?.callSeconds}
         controls={controls}
         onPlayStory={analytics.totalMessages ? onPlayStory : undefined}
+        storyLabel={storyLabel}
       />
 
       <section className="metric-grid" aria-label="关键指标">
@@ -92,6 +97,7 @@ export default function OverviewPage({
           label="总消息"
           value={<AnimatedNumber value={analytics.totalMessages} />}
           delta={previous ? formatDelta(analytics.totalMessages, previous.total) : null}
+          deltaTitle={previous?.label ? `与${previous.label}相比` : undefined}
           context={<><span className="metric-up">{formatNumber(analytics.activeDays)} 天</span> 有对话 · 共 {formatNumber(analytics.spanDays)} 天</>}
         />
         <MetricCard
@@ -100,6 +106,7 @@ export default function OverviewPage({
           label="活跃日均"
           value={<AnimatedNumber value={analytics.averagePerDay} />}
           delta={previous ? formatDelta(analytics.averagePerDay, previous.averagePerDay) : null}
+          deltaTitle={previous?.label ? `与${previous.label}相比` : undefined}
           context={<>{analytics.peakDay ? <>峰值 <span className="metric-neutral">{formatNumber(analytics.peakDay.total)}</span> 条 · {formatShortDate(analytics.peakDay.date)}</> : '等待数据'}</>}
         />
         <MetricCard

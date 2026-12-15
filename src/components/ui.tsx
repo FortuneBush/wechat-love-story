@@ -31,6 +31,7 @@ export function MetricCard({
   label,
   value,
   delta,
+  deltaTitle,
 }: {
   accent: 'mint' | 'coral' | 'gold' | 'lilac'
   context: ReactNode
@@ -38,6 +39,7 @@ export function MetricCard({
   label: string
   value: ReactNode
   delta?: { value: number; label: string } | null
+  deltaTitle?: string
 }) {
   return (
     <article className={`metric-card accent-${accent}`}>
@@ -47,7 +49,7 @@ export function MetricCard({
         </span>
         <span className="metric-label">{label}</span>
         {delta ? (
-          <span className={`metric-delta ${delta.value >= 0 ? 'up' : 'down'}`} title="与上一个同等长度的区间相比">
+          <span className={`metric-delta ${delta.value >= 0 ? 'up' : 'down'}`} title={deltaTitle ?? '与上一个同等长度的区间相比'}>
             {delta.value >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
             {delta.label}
           </span>

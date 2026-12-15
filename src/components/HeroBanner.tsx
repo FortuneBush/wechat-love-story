@@ -48,6 +48,7 @@ export default function HeroBanner({
   callSeconds = 0,
   controls,
   onPlayStory,
+  storyLabel = '播放回顾故事',
 }: {
   profile: Profile
   daily: DailyStat[]
@@ -58,6 +59,7 @@ export default function HeroBanner({
   controls: ReactNode
   /** Opens the full-screen recap; omitted in the print view. */
   onPlayStory?: () => void
+  storyLabel?: string
 }) {
   const skyline = useMemo(() => buildSkyline(daily), [daily])
 
@@ -130,7 +132,7 @@ export default function HeroBanner({
         {onPlayStory ? (
           <button type="button" className="story-launch" onClick={onPlayStory}>
             <span className="story-launch-icon"><Play size={14} fill="currentColor" aria-hidden="true" /></span>
-            播放回顾故事
+            {storyLabel}
           </button>
         ) : null}
       </div>

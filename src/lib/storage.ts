@@ -1,4 +1,5 @@
 import type { ChatMessage, Profile } from '../types'
+import type { ArchiveOrigin } from './snapshot'
 
 /**
  * Everything stays on this device: the archive lives in IndexedDB (it can be tens of MB),
@@ -14,6 +15,8 @@ export interface StoredArchive {
   messages: ChatMessage[]
   sourceName: string
   savedAt: string
+  /** set when the chat was extracted from this computer's WeChat, so it can be synced */
+  origin?: ArchiveOrigin
 }
 
 function openDb(): Promise<IDBDatabase> {

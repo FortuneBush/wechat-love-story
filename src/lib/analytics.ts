@@ -16,15 +16,17 @@ import type {
   TrendPoint,
 } from '../types'
 import { formatDuration, parseCall } from './media'
-import { addDays, daysBetween, pad, weekdayIndex, weekStart } from './time'
+import { addDays, addYears, daysBetween, pad, weekdayIndex, weekStart } from './time'
 
 /** A message after this much silence opens a new conversation. */
 export const SESSION_GAP_MINUTES = 180
 
-export type RangeOption = '7' | '30' | '90' | '365' | 'all' | 'custom'
+type FixedRange = '7' | '30' | '90' | '365' | 'all' | 'custom'
+/** A fixed choice, or a calendar year written as `y2025`. */
+export type RangeOption = FixedRange | `y${number}`
 export type Granularity = 'day' | 'week' | 'month'
 
-export const rangeLabels: Record<RangeOption, string> = {
+export const rangeLabels: Record<FixedRange, string> = {
   '7': '最近 7 天',
   '30': '最近 30 天',
   '90': '最近 90 天',
@@ -43,6 +45,19 @@ export function sortMessages(messages: ChatMessage[]) {
 
 /* --------------------------------- ranges -------------------------------- */
 
+/** The calendar year a range option stands for, or null for the other choices. */
+export function rangeYear(range: RangeOption): number | null {
+  return /^y\d{4}$/.test(range) ? Number(range.slice(1)) : null
+}
+
+/** Every calendar year the archive has messages in, newest first. */
+export function archiveYears(messages: ChatMessage[]): number[] {
+  if (!messages.length) return []
+  const first = Number(messages[0].date.slice(0, 4))
+  const last = Number(messages[messages.length - 1].date.slice(0, 4))
+  return Array.from({ length: last - first + 1 }, (_, index) => last - index)
+}
+
 export interface RangeWindow {
   start: string
   end: string
@@ -57,6 +72,13 @@ export function resolveRange(
   const first = messages[0].date
   const last = messages[messages.length - 1].date
   if (range === 'all') return { start: first, end: last }
+  const year = rangeYear(range)
+  if (year) {
+    // only the part of the year the archive covers, so per-day averages aren't diluted
+    const start = `${year}-01-01` < first ? first : `${year}-01-01`
+    const end = `${year}-12-31` > last ? last : `${year}-12-31`
+    return start <= end ? { start, end } : { start: first, end: last }
+  }
   if (range === 'custom') {
     const start = custom.start || first
     const end = custom.end || last
@@ -70,9 +92,14 @@ export function filterByWindow(messages: ChatMessage[], window: RangeWindow | nu
   return messages.filter((message) => message.date >= window.start && message.date <= window.end)
 }
 
-/** The equally long window right before the given one, used for period-over-period deltas. */
-export function previousWindow(window: RangeWindow | null): RangeWindow | null {
+/**
+ * The window to compare against: for a calendar year the same dates a year earlier
+ * (so a year still in progress is compared with the same stretch of last year),
+ * otherwise the equally long window right before.
+ */
+export function previousWindow(window: RangeWindow | null, range?: RangeOption): RangeWindow | null {
   if (!window) return null
+  if (range && rangeYear(range)) return { start: addYears(window.start, -1), end: addYears(window.end, -1) }
   const length = daysBetween(window.start, window.end) + 1
   return { start: addDays(window.start, -length), end: addDays(window.start, -1) }
 }
@@ -417,13 +444,20 @@ export function buildMilestones(messages: ChatMessage[], analytics: ChatAnalytic
   })
 
   if (profile.anniversary) {
-    const marks: Array<[number, string]> = [[0, '在一起的那一天'], [99, '在一起第 100 天'], [364, '在一起一周年'], [519, '在一起第 520 天'], [729, '在一起两周年'], [999, '在一起第 1000 天']]
-    marks.forEach(([offset, title]) => {
-      const date = addDays(profile.anniversary, offset)
+    // the anniversary itself is day 1, so day N is N - 1 days later; years follow the calendar
+    const marks: Array<[string, string, string]> = [
+      ['0', profile.anniversary, '在一起的那一天'],
+      ...[100, 520, 1000, 1314, 2000].map((day): [string, string, string] => [`d${day}`, addDays(profile.anniversary, day - 1), `在一起第 ${day} 天`]),
+    ]
+    const yearLabels = ['', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十']
+    for (let year = 1; addYears(profile.anniversary, year) <= last.date; year += 1) {
+      marks.push([`y${year}`, addYears(profile.anniversary, year), `在一起${yearLabels[year] ?? ` ${year} `}周年`])
+    }
+    marks.forEach(([key, date, title]) => {
       if (date < first.date || date > last.date) return
       const message = messages.find((item) => item.date >= date)
       milestones.push({
-        id: `anniversary-${offset}`,
+        id: `anniversary-${key}`,
         kind: 'anniversary',
         date,
         title,

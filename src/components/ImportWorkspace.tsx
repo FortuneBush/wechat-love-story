@@ -19,6 +19,7 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { formatSourceFormat } from '../lib/importer'
 import type { ChatImportResult, Speaker } from '../types'
 import WeChatExtractPanel from './WeChatExtractPanel'
+import type { ArchiveOrigin } from '../lib/snapshot'
 
 interface ImportWorkspaceProps {
   draftText: string
@@ -28,7 +29,7 @@ interface ImportWorkspaceProps {
   names: { me: string; partner: string }
   onDraftTextChange: (text: string) => void
   onFileSelected: (file: File) => void | Promise<void>
-  onWeChatExtracted: (text: string, fileName: string) => void
+  onWeChatExtracted: (text: string, fileName: string, origin: ArchiveOrigin) => void
   onParseDraft: () => void
   onLoadDemo: () => void
   onRoleChange: (sender: string, role: Speaker | '') => void

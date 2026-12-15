@@ -23,6 +23,14 @@ export function addDays(date: string, days: number) {
   return toDateString(value)
 }
 
+/** The same calendar date `years` later; 02-29 falls back to 02-28 in common years. */
+export function addYears(date: string, years: number) {
+  const year = Number(date.slice(0, 4)) + years
+  const month = Number(date.slice(5, 7))
+  const lastDay = new Date(year, month, 0).getDate()
+  return `${year}-${date.slice(5, 7)}-${pad(Math.min(Number(date.slice(8, 10)), lastDay))}`
+}
+
 export function daysBetween(start: string, end: string) {
   return Math.round((dateAtNoon(end).valueOf() - dateAtNoon(start).valueOf()) / DAY_MS)
 }

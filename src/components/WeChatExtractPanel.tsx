@@ -1,10 +1,11 @@
 import { AlertTriangle, FolderOpen, KeyRound, LoaderCircle, MessageCircleHeart, RefreshCw, Search, Sparkles, Wand2, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ArchiveOrigin } from '../lib/snapshot'
 import { autoImportKeys, BridgeUnavailableError, fetchChat, fetchSessions, fetchStatus, importKeys, loadSavedDir, saveDir, type SessionListing, type WeChatSession } from '../lib/wechatBridge'
 
 interface WeChatExtractPanelProps {
   /** Receives the extracted chat as importer-ready JSON text. */
-  onExtracted: (text: string, fileName: string) => void
+  onExtracted: (text: string, fileName: string, origin: ArchiveOrigin) => void
 }
 
 type Status =
@@ -123,7 +124,7 @@ export default function WeChatExtractPanel({ onExtracted }: WeChatExtractPanelPr
     setExtractError('')
     try {
       const text = await fetchChat(status.listing.dir, session.username)
-      onExtracted(text, `微信_${session.name}.json`)
+      onExtracted(text, `微信_${session.name}.json`, { kind: 'wechat', username: session.username, name: session.name })
     } catch (error) {
       setExtractError(`「${session.name}」提取失败：${error instanceof Error ? error.message : '未知错误'}`)
     } finally {

@@ -14,20 +14,34 @@ export const SNAPSHOT_TYPES: MessageType[] = ['text', 'sticker', 'image', 'voice
 /** Compact row: [ts, date, time, speaker (0 = me, 1 = partner), type index, content] */
 export type SnapshotRow = [number, string, string, 0 | 1, number, string]
 
+/** Where an archive came from, so it can be brought up to date later. */
+export interface ArchiveOrigin {
+  kind: 'wechat'
+  /** the partner's wxid */
+  username: string
+  name: string
+}
+
 export interface SnapshotPayload {
   version: 1
   sourceName: string
   generatedAt: string
+  /** last time new messages were pulled in from WeChat */
+  syncedAt?: string
   profile: Profile
   defaultRange?: RangeWindow
+  /** only in the local default archive; never written into shareable snapshots */
+  origin?: ArchiveOrigin
   rows: SnapshotRow[]
 }
 
 export interface Snapshot {
   sourceName: string
   generatedAt: string
+  syncedAt?: string
   profile: Profile
   defaultRange?: RangeWindow
+  origin?: ArchiveOrigin
   messages: ChatMessage[]
 }
 
@@ -46,8 +60,10 @@ function decode(payload: SnapshotPayload): Snapshot {
   return {
     sourceName: payload.sourceName,
     generatedAt: payload.generatedAt,
+    syncedAt: payload.syncedAt,
     profile: payload.profile,
     defaultRange: payload.defaultRange,
+    origin: payload.origin,
     messages: payload.rows.map(([ts, date, time, speaker, type, content], index) => ({
       id: `s-${index}`,
       ts,

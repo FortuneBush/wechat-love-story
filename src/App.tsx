@@ -12,6 +12,7 @@ import {
   MessageCircle,
   MessageSquareQuote,
   MessagesSquare,
+  RefreshCw,
   Settings2,
   ShieldCheck,
   Sparkles,
@@ -24,12 +25,14 @@ import ShareCardDialog from './components/ShareCardDialog'
 import { usePointerGlow, useScrollReveal, useScrolled } from './components/motion'
 import { demoProfile, getDemoMessages } from './data/demo'
 import {
+  archiveYears,
   buildAnalytics,
   buildLanguage,
   buildMilestones,
   filterByWindow,
   previousWindow,
   rangeLabels,
+  rangeYear,
   resolveRange,
   sortMessages,
   type RangeOption,
@@ -41,7 +44,8 @@ import { buildInsights } from './lib/insights'
 import { buildMedia } from './lib/media'
 import { buildTrends } from './lib/trends'
 import { clearArchive, downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from './lib/storage'
-import { loadDefaultArchive, snapshot, type Snapshot } from './lib/snapshot'
+import { loadDefaultArchive, snapshot, type ArchiveOrigin, type Snapshot } from './lib/snapshot'
+import { canSyncWeChat, fetchLatest, mergeLatest, resolveOrigin, saveDefaultArchive } from './lib/sync'
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
 import ReplayPage, { type ReplayTarget } from './pages/ReplayPage'
@@ -88,6 +92,11 @@ const viewTitles: Record<AppView, string> = {
   print: '打印版',
 }
 
+function formatSyncTime(iso: string) {
+  const date = new Date(iso)
+  return Number.isNaN(date.valueOf()) ? '' : `${toDateString(date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
 function viewFromHash(): AppView {
   const id = window.location.hash.replace(/^#\/?/, '').split('?')[0]
   if (id === 'print') return 'print'
@@ -110,6 +119,13 @@ function App() {
   const [replayTarget, setReplayTarget] = useState<ReplayTarget | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  /** The WeChat contact the imported archive came from (the default archive keeps its own). */
+  const [archiveOrigin, setArchiveOrigin] = useState<ArchiveOrigin | undefined>(undefined)
+  /** Set once the current archive is known to be syncable from this computer's WeChat. */
+  const [syncTarget, setSyncTarget] = useState<ArchiveOrigin | null>(null)
+  const [syncing, setSyncing] = useState(false)
+  const [syncedAt, setSyncedAt] = useState('')
+  const [importOrigin, setImportOrigin] = useState<ArchiveOrigin | undefined>(undefined)
 
   const [draftText, setDraftText] = useState('')
   const [importResult, setImportResult] = useState<ChatImportResult | null>(null)
@@ -142,6 +158,8 @@ function App() {
     setSourceName('演示数据')
     setIsDemo(true)
     setIsDefault(false)
+    setArchiveOrigin(undefined)
+    setSyncedAt('')
     setRange('90')
   }, [])
 
@@ -150,6 +168,8 @@ function App() {
     setSourceName(archive.sourceName)
     setIsDemo(false)
     setIsDefault(true)
+    setArchiveOrigin(undefined)
+    setSyncedAt(archive.syncedAt ?? '')
     setRange(archive.defaultRange ? 'custom' : 'all')
     setCustomRange(archive.defaultRange ?? { start: '', end: '' })
     // adopt its names unless the user already chose their own in Settings
@@ -169,6 +189,8 @@ function App() {
       if (imported) {
         setMessages(sortMessages(imported.messages))
         setSourceName(imported.sourceName)
+        setArchiveOrigin(imported.origin)
+        setSyncedAt(imported.origin ? imported.savedAt : '')
         setRange('all')
       } else if (fallback) {
         showDefault(fallback)
@@ -183,6 +205,66 @@ function App() {
   useEffect(() => {
     if (!snapshot) saveProfile(profile)
   }, [profile])
+
+  /* --------------------------------- sync --------------------------------- */
+
+  const messagesRef = useRef(messages)
+  messagesRef.current = messages
+
+  /** Pulls the chat again from this computer's WeChat and saves what's new where the archive lives. */
+  const runSync = useCallback(async (target: ArchiveOrigin, quiet: boolean) => {
+    const before = messagesRef.current
+    const intoDefault = isDefault
+    const name = sourceName
+    setSyncing(true)
+    try {
+      const fresh = await fetchLatest(target)
+      // the user switched to another archive while WeChat was being read
+      if (messagesRef.current !== before) return
+      const { messages: merged, added } = mergeLatest(before, fresh)
+      const changed = added > 0 || merged.length !== before.length
+      const now = new Date().toISOString()
+      if (intoDefault && defaultArchive.current) {
+        if (changed || !defaultArchive.current.origin) await saveDefaultArchive(defaultArchive.current, merged, target)
+        defaultArchive.current = { ...defaultArchive.current, messages: merged, origin: target, syncedAt: now }
+      } else if (changed || !archiveOrigin) {
+        await saveArchive({ messages: merged, sourceName: name, savedAt: now, origin: target })
+        setArchiveOrigin(target)
+      }
+      if (changed) setMessages(merged)
+      setSyncedAt(now)
+      if (added > 0) showToast(`已从微信同步 ${formatNumber(added)} 条新消息`)
+      else if (!quiet) showToast('已经是最新的聊天记录')
+    } catch (error) {
+      if (!quiet) showToast(error instanceof Error ? `同步失败：${error.message}` : '同步失败')
+    } finally {
+      setSyncing(false)
+    }
+  }, [archiveOrigin, isDefault, showToast, sourceName])
+
+  // Find out whether this archive came from this computer's WeChat; if so, bring it up to date once.
+  const autoSynced = useRef(new Set<string>())
+  const runSyncRef = useRef(runSync)
+  runSyncRef.current = runSync
+  const archiveOriginRef = useRef(archiveOrigin)
+  archiveOriginRef.current = archiveOrigin
+  useEffect(() => {
+    setSyncTarget(null)
+    if (snapshot || booting || isDemo || !sourceName) return
+    let cancelled = false
+    const known = isDefault ? defaultArchive.current?.origin : archiveOriginRef.current
+    void (async () => {
+      if (!(await canSyncWeChat())) return
+      const target = await resolveOrigin(known, sourceName).catch(() => null)
+      if (cancelled || !target) return
+      setSyncTarget(target)
+      const key = `${isDefault ? 'default' : 'imported'}:${target.username}`
+      if (autoSynced.current.has(key)) return
+      autoSynced.current.add(key)
+      void runSyncRef.current(target, true)
+    })()
+    return () => { cancelled = true }
+  }, [booting, isDemo, isDefault, sourceName])
   useEffect(() => setShareOpen(false), [view])
 
   /* ------------------------------ derived data ----------------------------- */
@@ -192,12 +274,19 @@ function App() {
   const analytics = useMemo(() => buildAnalytics(filtered, window_), [filtered, window_])
   const previous = useMemo(() => {
     if (range === 'all' || !window_) return null
-    const prevWindow = previousWindow(window_)
+    const prevWindow = previousWindow(window_, range)
     const prevMessages = filterByWindow(messages, prevWindow)
     if (!prevMessages.length || !prevWindow || prevWindow.start < messages[0].date) return null
     const activeDays = new Set(prevMessages.map((message) => message.date)).size
-    return { total: prevMessages.length, averagePerDay: Math.round(prevMessages.length / Math.max(1, activeDays)) }
+    return {
+      total: prevMessages.length,
+      activeDays,
+      averagePerDay: Math.round(prevMessages.length / Math.max(1, activeDays)),
+      label: rangeYear(range) ? '去年同期' : '上一段时间',
+    }
   }, [messages, range, window_])
+  const storyYear = rangeYear(range)
+  const years = useMemo(() => archiveYears(messages), [messages])
   // word segmentation is the slowest step, so only run it when a page needs it
   const needsLanguage = view === 'language' || view === 'story' || view === 'print' || shareOpen
   // It blocks for a couple of seconds on large archives, so let the loading state paint first.
@@ -230,7 +319,7 @@ function App() {
   const trends = useMemo(() => buildTrends(filtered, analytics.spanDays), [filtered, analytics.spanDays])
   const companion = trends.companion
   const insights = useMemo(
-    () => buildInsights(analytics, profile, previous?.total ?? null, companion),
+    () => buildInsights(analytics, profile, previous?.total ?? null, companion, previous?.label),
     [analytics, profile, previous, companion],
   )
 
@@ -251,9 +340,10 @@ function App() {
     setView('replay')
   }, [setView])
 
-  const handleImportText = (text: string, fileName: string) => {
+  const handleImportText = (text: string, fileName: string, origin?: ArchiveOrigin) => {
     try {
       const parsed = parseChatFile(text, fileName)
+      setImportOrigin(origin)
       const inferredRoles = Object.fromEntries(
         parsed.participants
           .filter((participant) => participant.suggestedRole !== 'unknown')
@@ -316,7 +406,7 @@ function App() {
     })
   }
 
-  const loadIntoWorkbench = (result: ChatImportResult, roles: Record<string, Speaker>) => {
+  const loadIntoWorkbench = (result: ChatImportResult, roles: Record<string, Speaker>, origin?: ArchiveOrigin) => {
     if (!result.messages.length) return
     const mapped = sortMessages(applyParticipantRoles(result.messages, roles))
     setMessages(mapped)
@@ -324,23 +414,26 @@ function App() {
     setSourceName(result.fileName)
     setIsDemo(false)
     setIsDefault(false)
+    setArchiveOrigin(origin)
+    const savedAt = new Date().toISOString()
+    setSyncedAt(origin ? savedAt : '')
     setRange('all')
     setView('overview')
-    void saveArchive({ messages: mapped, sourceName: result.fileName, savedAt: new Date().toISOString() })
+    void saveArchive({ messages: mapped, sourceName: result.fileName, savedAt, origin })
       .then(() => showToast(`已载入并在本地保存 ${formatNumber(mapped.length)} 条消息`))
       .catch(() => showToast(`已载入 ${formatNumber(mapped.length)} 条消息（浏览器未能保存，刷新后需重新导入）`))
   }
 
   const handleLoadAnalysis = () => {
-    if (importResult) loadIntoWorkbench(importResult, roleMap)
+    if (importResult) loadIntoWorkbench(importResult, roleMap, importOrigin)
   }
 
   /** One-click path: go straight to the workbench when both sides were identified, otherwise stay to review. */
-  const handleWeChatExtracted = (text: string, fileName: string) => {
-    const outcome = handleImportText(text, fileName)
+  const handleWeChatExtracted = (text: string, fileName: string, origin: ArchiveOrigin) => {
+    const outcome = handleImportText(text, fileName, origin)
     if (!outcome || outcome.parsed.status === 'error') return
     const assigned = Object.values(outcome.roles)
-    if (assigned.includes('me') && assigned.includes('partner')) loadIntoWorkbench(outcome.parsed, outcome.roles)
+    if (assigned.includes('me') && assigned.includes('partner')) loadIntoWorkbench(outcome.parsed, outcome.roles, origin)
   }
 
   const handleExport = () => {
@@ -415,6 +508,11 @@ function App() {
             {Object.entries(rangeLabels).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
+            {years.length > 1 || (years.length === 1 && range === `y${years[0]}`) ? (
+              <optgroup label="按年">
+                {years.map((year) => <option key={year} value={`y${year}`}>{year} 年</option>)}
+              </optgroup>
+            ) : null}
           </select>
           <ChevronDown size={15} aria-hidden="true" />
         </label>
@@ -528,6 +626,7 @@ function App() {
             companion={companion}
             onOpenReplay={openReplay}
             onPlayStory={() => setView('story')}
+            storyLabel={storyYear ? `播放 ${storyYear} 年度回顾` : undefined}
           />
         )
     }
@@ -596,6 +695,18 @@ function App() {
               <strong>{formatNumber(messages.length)} 条消息</strong>
               <span>{messages.length ? `${messages[0].date} 起` : '还没有数据'}</span>
             </div>
+            {syncTarget ? (
+              <button
+                type="button"
+                className={`sync-button ${syncing ? 'syncing' : ''}`}
+                onClick={() => void runSync(syncTarget, false)}
+                disabled={syncing}
+                aria-label="从本机微信同步最新消息"
+                title={syncing ? '正在从本机微信读取最新消息…' : `从本机微信同步最新消息${syncedAt ? `\n上次同步：${formatSyncTime(syncedAt)}` : ''}`}
+              >
+                <RefreshCw size={14} aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
         </div>
       </aside>
@@ -659,6 +770,8 @@ function App() {
           milestones={milestones}
           profile={profile}
           togetherDays={togetherDays}
+          year={storyYear}
+          previous={previous}
           suspended={shareOpen}
           onExit={exitStory}
           onOpenShare={openShare}

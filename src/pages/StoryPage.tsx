@@ -30,6 +30,16 @@ function Lines({ children }: { children: ReactNode }) {
   return <div className="story-lines">{children}</div>
 }
 
+/** The same stretch of the previous window, for the comparison slide. */
+export interface StoryComparison {
+  total: number
+  activeDays: number
+}
+
+function percentChange(now: number, before: number) {
+  return before ? Math.round(((now - before) / before) * 100) : 0
+}
+
 function buildSlides({
   analytics,
   language,
@@ -38,6 +48,8 @@ function buildSlides({
   milestones,
   profile,
   togetherDays,
+  year,
+  previous,
   actions,
 }: {
   analytics: ChatAnalytics
@@ -47,6 +59,9 @@ function buildSlides({
   milestones: Milestone[]
   profile: Profile
   togetherDays: number
+  /** set when the recap covers one calendar year: it becomes that year's review */
+  year: number | null
+  previous: StoryComparison | null
   actions: ReactNode
 }): Slide[] {
   const { myName, partnerName } = profile
@@ -64,7 +79,7 @@ function buildSlides({
           <Heart className="story-heart" size={44} fill="currentColor" aria-hidden="true" />
           <span>{partnerName}</span>
         </h1>
-        <p className="story-sub">我们的聊天回顾</p>
+        <p className="story-sub">{year ? `我们的 ${year} 年度回顾` : '我们的聊天回顾'}</p>
         {togetherDays ? <div className="story-chip">{profile.anniversary ? '在一起' : '认识'}的第 {formatNumber(togetherDays)} 天</div> : null}
       </>
     ),
@@ -75,7 +90,7 @@ function buildSlides({
     theme: 'teal',
     content: (
       <>
-        <Kicker>这段时间，你们一共说了</Kicker>
+        <Kicker>{year ? `${year} 年，你们一共说了` : '这段时间，你们一共说了'}</Kicker>
         <Big unit="句话"><AnimatedNumber value={analytics.totalMessages} duration={1800} /></Big>
         <Lines>
           <p>有 <b>{formatNumber(analytics.activeDays)}</b> 天在聊天，平均每天 <b>{formatNumber(analytics.averagePerDay)}</b> 句</p>
@@ -84,6 +99,43 @@ function buildSlides({
       </>
     ),
   })
+
+  if (year && previous && previous.total) {
+    const change = percentChange(analytics.totalMessages, previous.total)
+    const dayChange = analytics.activeDays - previous.activeDays
+    // a year still in progress is compared with the same dates of the year before
+    const partial = analytics.rangeEnd < `${year}-12-31` || analytics.rangeStart > `${year}-01-01`
+    const before = partial ? `${year - 1} 年同期` : `${year - 1} 年`
+    slides.push({
+      id: 'compare',
+      theme: 'gold',
+      content: (
+        <>
+          {analytics.totalMessages >= previous.total * 3 ? (
+            <>
+              <Kicker>{year} 年说的话，是 {before}的</Kicker>
+              <Big unit="倍">{formatNumber(Math.round(analytics.totalMessages / previous.total))}</Big>
+            </>
+          ) : (
+            <>
+              <Kicker>和 {before}相比，你们</Kicker>
+              <Big long>{Math.abs(change) < 5 ? '聊得差不多一样多' : `${change > 0 ? '多聊了' : '少聊了'} ${Math.abs(change)}%`}</Big>
+            </>
+          )}
+          <div className="story-compare" aria-hidden="true">
+            <span style={{ flexGrow: Math.max(1, previous.total) }}><small>{year - 1}</small>{formatNumber(previous.total)}</span>
+            <span className="now" style={{ flexGrow: Math.max(1, analytics.totalMessages) }}><small>{year}</small>{formatNumber(analytics.totalMessages)}</span>
+          </div>
+          <Lines>
+            <p>{before}说了 <b>{formatNumber(previous.total)}</b> 句，{year} 年 <b>{formatNumber(analytics.totalMessages)}</b> 句</p>
+            {dayChange
+              ? <p>有聊天的日子{dayChange > 0 ? '多了' : '少了'} <b>{formatNumber(Math.abs(dayChange))}</b> 天</p>
+              : <p>有聊天的日子一样多，都是 <b>{formatNumber(analytics.activeDays)}</b> 天</p>}
+          </Lines>
+        </>
+      ),
+    })
+  }
 
   if (analytics.activeHour) {
     const maxHour = Math.max(1, ...analytics.hourly.map((hour) => hour.total))
@@ -310,7 +362,7 @@ function buildSlides({
     content: (
       <>
         <Heart className="story-heart ending" size={54} fill="currentColor" aria-hidden="true" />
-        <h1 className="story-ending-title">故事还在继续</h1>
+        <h1 className="story-ending-title">{year ? `${year}，谢谢有你` : '故事还在继续'}</h1>
         <p className="story-sub">{myName} & {partnerName}，下一句话，现在就可以去说。</p>
         {actions}
       </>
@@ -328,6 +380,8 @@ export default function StoryPage({
   milestones,
   profile,
   togetherDays,
+  year = null,
+  previous = null,
   suspended,
   onExit,
   onOpenShare,
@@ -339,6 +393,9 @@ export default function StoryPage({
   milestones: Milestone[]
   profile: Profile
   togetherDays: number
+  /** The calendar year the recap covers, if it covers exactly one. */
+  year?: number | null
+  previous?: StoryComparison | null
   /** True while a dialog is open on top of the story. */
   suspended: boolean
   onExit: () => void
@@ -367,8 +424,8 @@ export default function StoryPage({
         <button type="button" className="story-button" onClick={onExit}><LayoutDashboard size={15} /> 回到总览</button>
       </div>
     )
-    return buildSlides({ analytics, language, media, companion, milestones, profile, togetherDays, actions })
-  }, [analytics, language, media, companion, milestones, profile, togetherDays, onOpenShare, onExit, restart])
+    return buildSlides({ analytics, language, media, companion, milestones, profile, togetherDays, year, previous, actions })
+  }, [analytics, language, media, companion, milestones, profile, togetherDays, year, previous, onOpenShare, onExit, restart])
 
   const last = slides.length - 1
   const isLast = index >= last
