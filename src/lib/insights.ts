@@ -1,4 +1,5 @@
 import type { ChatAnalytics, Profile } from '../types'
+import { gapLabel, lateNightLabel } from './analytics'
 import { formatMinutes, formatNumber } from './format'
 import { formatDuration } from './media'
 import type { Companion } from './trends'
@@ -32,7 +33,7 @@ export function buildInsights(
       id: 'starter',
       tone: 'mint',
       title: share <= 55 ? '主动开口几乎一样多' : `${leader} 更常先开口`,
-      body: `沉默 3 小时以上后的第一句话，${leader} 说了 ${share}%（共 ${formatNumber(totalStarts)} 次对话）。`,
+      body: `沉默 ${gapLabel()}以上后的第一句话，${leader} 说了 ${share}%（共 ${formatNumber(totalStarts)} 次对话）。`,
     })
   }
 
@@ -74,7 +75,7 @@ export function buildInsights(
       id: 'late',
       tone: 'lilac',
       title: '凌晨也在聊',
-      body: `0 点到 5 点之间有 ${formatNumber(lateNight)} 条消息，其中 ${analytics.lateNight.me >= analytics.lateNight.partner ? myName : partnerName} 更常熬夜。`,
+      body: `${lateNightLabel()}之间有 ${formatNumber(lateNight)} 条消息，其中 ${analytics.lateNight.me >= analytics.lateNight.partner ? myName : partnerName} 更常熬夜。`,
     })
   }
 

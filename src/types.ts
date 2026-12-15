@@ -20,11 +20,49 @@ export interface ChatMessage {
   rawText?: string
 }
 
+/** Who the other person is; changes some wording (在一起 / 认识, pet names). */
+export type Relation = 'lover' | 'family' | 'friend'
+
 export interface Profile {
   myName: string
   partnerName: string
   /** YYYY-MM-DD, optional */
   anniversary: string
+  /** MM-DD, optional */
+  myBirthday?: string
+  /** MM-DD, optional */
+  partnerBirthday?: string
+  /** defaults to 'lover' */
+  relation?: Relation
+}
+
+/** Words that belong to this pair: extra sweet-talk phrases, "first time" triggers and ignored words. */
+export interface Dictionary {
+  /** one entry per line in the settings: `label` or `label = word1 / word2` */
+  phrases: string[]
+  /** words whose first appearance becomes a milestone */
+  firsts: string[]
+  /** extra words left out of the frequent-word lists */
+  stopwords: string[]
+}
+
+/** What the people add to an archive themselves; travels with it into snapshots. */
+export interface ArchiveExtras {
+  /** message keys (see messageKey) */
+  bookmarks: string[]
+  /** YYYY-MM-DD → a note about that day */
+  notes: Record<string, string>
+  dictionary: Dictionary
+}
+
+/** How some numbers are counted; a preference of this browser. */
+export interface MetricSettings {
+  /** messages before this hour count towards the previous day (0 = midnight) */
+  dayStartHour: number
+  /** a message after this much silence opens a new conversation */
+  sessionGapMinutes: number
+  /** "late night" runs from midnight up to this hour */
+  lateNightEndHour: number
 }
 
 export interface SourceParticipant {

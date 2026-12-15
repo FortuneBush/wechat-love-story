@@ -1,4 +1,4 @@
-import type { ChatMessage, MessageType, Profile } from '../types'
+import type { ArchiveExtras, ChatMessage, MessageType, MetricSettings, Profile } from '../types'
 import type { RangeWindow } from './analytics'
 
 /**
@@ -32,6 +32,10 @@ export interface SnapshotPayload {
   defaultRange?: RangeWindow
   /** only in the local default archive; never written into shareable snapshots */
   origin?: ArchiveOrigin
+  /** bookmarks, day notes and the pair's own words */
+  extras?: ArchiveExtras
+  /** how the numbers were counted when the snapshot was made */
+  metrics?: MetricSettings
   rows: SnapshotRow[]
 }
 
@@ -42,6 +46,8 @@ export interface Snapshot {
   profile: Profile
   defaultRange?: RangeWindow
   origin?: ArchiveOrigin
+  extras?: ArchiveExtras
+  metrics?: MetricSettings
   messages: ChatMessage[]
 }
 
@@ -64,6 +70,8 @@ function decode(payload: SnapshotPayload): Snapshot {
     profile: payload.profile,
     defaultRange: payload.defaultRange,
     origin: payload.origin,
+    extras: payload.extras,
+    metrics: payload.metrics,
     messages: payload.rows.map(([ts, date, time, speaker, type, content], index) => ({
       id: `s-${index}`,
       ts,

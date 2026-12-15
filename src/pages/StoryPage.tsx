@@ -5,6 +5,7 @@ import { formatLongDate, formatMinutes, formatNumber, formatShortDate } from '..
 import { formatDuration, type MediaAnalytics } from '../lib/media'
 import type { Companion } from '../lib/trends'
 import type { ChatAnalytics, LanguageAnalytics, Milestone, Profile } from '../types'
+import { lateNightLabel } from '../lib/analytics'
 
 type Theme = 'teal' | 'coral' | 'gold' | 'lilac' | 'night'
 
@@ -153,7 +154,7 @@ function buildSlides({
             ))}
           </div>
           <div className="story-hours-axis" aria-hidden="true"><span>0 点</span><span>6 点</span><span>12 点</span><span>18 点</span><span>24 点</span></div>
-          {lateNight ? <Lines><p>凌晨 0–5 点还有 <b>{formatNumber(lateNight)}</b> 条消息，{name(analytics.lateNight.me >= analytics.lateNight.partner ? 'me' : 'partner')} 更能熬夜</p></Lines> : null}
+          {lateNight ? <Lines><p>凌晨 {lateNightLabel()}还有 <b>{formatNumber(lateNight)}</b> 条消息，{name(analytics.lateNight.me >= analytics.lateNight.partner ? 'me' : 'partner')} 更能熬夜</p></Lines> : null}
         </>
       ),
     })

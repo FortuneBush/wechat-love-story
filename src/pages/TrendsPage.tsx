@@ -19,6 +19,7 @@ import { formatNumber } from '../lib/format'
 import { formatDuration } from '../lib/media'
 import type { TrendPeriod, Trends } from '../lib/trends'
 import type { Profile } from '../types'
+import { gapLabel } from '../lib/analytics'
 
 export const COMPANION_COLORS = {
   chat: '#4f9785',
@@ -193,7 +194,7 @@ export default function TrendsPage({
         </article>
 
         <article className="panel">
-          <PanelHeading eyebrow="05 · 主动性" title="谁更常先开口" description={`沉默 3 小时后的第一句话里，${names.me} 说的占多少；50% 表示一人一半。`} />
+          <PanelHeading eyebrow="05 · 主动性" title="谁更常先开口" description={`沉默 ${gapLabel()}后的第一句话里，${names.me} 说的占多少；50% 表示一人一半。`} />
           <div className="chart-container reply-chart">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={periods} margin={{ top: 8, right: 8, left: -14, bottom: 0 }}>

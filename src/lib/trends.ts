@@ -1,5 +1,5 @@
 import type { ChatMessage } from '../types'
-import { SESSION_GAP_MINUTES } from './analytics'
+import { getMetricSettings } from './analytics'
 import { parseCall, parseClipSeconds } from './media'
 import { weekStart } from './time'
 
@@ -124,11 +124,11 @@ export function buildTrends(messages: ChatMessage[], spanDays: number): Trends {
     draft.days.add(message.date)
     draft.end = message.date
     allDays.add(message.date)
-    if (Number(message.time.slice(0, 2)) < 5) draft.lateNight += 1
+    if (Number(message.time.slice(0, 2)) < getMetricSettings().lateNightEndHour) draft.lateNight += 1
 
     const previous = messages[index - 1]
     const gapSeconds = previous ? (message.ts - previous.ts) / 1000 : Infinity
-    if (gapSeconds >= SESSION_GAP_MINUTES * 60) {
+    if (gapSeconds >= getMetricSettings().sessionGapMinutes * 60) {
       draft[mine ? 'startsMine' : 'startsPartner'] += 1
     } else if (previous && previous.speaker !== message.speaker) {
       ;(mine ? draft.repliesMine : draft.repliesPartner).push(gapSeconds)

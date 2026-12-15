@@ -2,10 +2,12 @@ import type {
   ChatAnalytics,
   ChatMessage,
   DailyStat,
+  Dictionary,
   HourlyStat,
   KeywordStat,
   LanguageAnalytics,
   MessageType,
+  MetricSettings,
   Milestone,
   PerSpeaker,
   PhraseStat,
@@ -18,8 +20,49 @@ import type {
 import { formatDuration, parseCall } from './media'
 import { addDays, addYears, daysBetween, pad, weekdayIndex, weekStart } from './time'
 
-/** A message after this much silence opens a new conversation. */
-export const SESSION_GAP_MINUTES = 180
+/* -------------------------------- metrics -------------------------------- */
+
+export const DEFAULT_METRICS: MetricSettings = { dayStartHour: 4, sessionGapMinutes: 180, lateNightEndHour: 5 }
+
+// How a few numbers are counted. Set by the app from the user's settings before computing;
+// kept here rather than threaded through every function and page.
+let metrics: MetricSettings = DEFAULT_METRICS
+
+export function setMetricSettings(next: MetricSettings) {
+  metrics = next
+}
+
+export function getMetricSettings() {
+  return metrics
+}
+
+/** "3 小时" / "90 分钟": the silence that opens a new conversation, for labels. */
+export function gapLabel(minutes = metrics.sessionGapMinutes) {
+  return minutes % 60 ? `${minutes} 分钟` : `${minutes / 60} 小时`
+}
+
+/** "0–5 点": the late-night window, for labels. */
+export function lateNightLabel() {
+  return `0–${metrics.lateNightEndHour} 点`
+}
+
+/**
+ * Moves messages sent before `hour` to the previous day, so a chat that runs past midnight
+ * stays on the evening it began. Time of day is untouched.
+ */
+export function applyDayStart(messages: ChatMessage[], hour: number): ChatMessage[] {
+  if (!hour) return messages
+  const shifted = new Map<string, string>()
+  return messages.map((message) => {
+    if (Number(message.time.slice(0, 2)) >= hour) return message
+    let date = shifted.get(message.date)
+    if (!date) {
+      date = addDays(message.date, -1)
+      shifted.set(message.date, date)
+    }
+    return { ...message, date }
+  })
+}
 
 type FixedRange = '7' | '30' | '90' | '365' | 'all' | 'custom'
 /** A fixed choice, or a calendar year written as `y2025`. */
@@ -213,11 +256,11 @@ export function buildAnalytics(messages: ChatMessage[], window: RangeWindow | nu
       chars[speaker] += [...message.content].length
       textCount[speaker] += 1
     }
-    if (hour < 5) lateNight[speaker] += 1
+    if (hour < metrics.lateNightEndHour) lateNight[speaker] += 1
 
     const previous = sorted[index - 1]
     const gapMinutes = previous ? (message.ts - previous.ts) / 60_000 : Infinity
-    if (gapMinutes >= SESSION_GAP_MINUTES) {
+    if (gapMinutes >= metrics.sessionGapMinutes) {
       closeSession(currentSession)
       sessions += 1
       sessionStarters[speaker] += 1
@@ -324,6 +367,24 @@ export const PHRASES: Array<{ label: string; pattern: RegExp }> = [
   { label: '谢谢', pattern: /谢谢|感谢/ },
 ]
 
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** `label` or `label = word1 / word2`; words are also split on / | 、 , */
+export function parseDictionaryLine(line: string): { label: string; pattern: RegExp } | null {
+  const trimmed = line.trim()
+  if (!trimmed) return null
+  const [rawLabel, rawWords] = trimmed.includes('=') ? trimmed.split('=', 2) : [trimmed, trimmed]
+  const words = rawWords.split(/[/|、,，]/).map((word) => word.trim()).filter(Boolean)
+  if (!words.length) return null
+  return { label: rawLabel.trim() || words.join(' / '), pattern: new RegExp(words.map(escapeRegExp).join('|'), 'i') }
+}
+
+function phrasesFor(dictionary?: Dictionary) {
+  const custom = (dictionary?.phrases ?? []).map(parseDictionaryLine).filter((item): item is { label: string; pattern: RegExp } => Boolean(item))
+  const known = new Set(PHRASES.map((phrase) => phrase.label))
+  return [...PHRASES, ...custom.filter((phrase) => !known.has(phrase.label))]
+}
+
 type Segmenter = { segment: (input: string) => Iterable<{ segment: string; isWordLike?: boolean }> }
 
 function createSegmenter(): Segmenter | null {
@@ -331,7 +392,7 @@ function createSegmenter(): Segmenter | null {
   return intl.Segmenter ? new intl.Segmenter('zh-CN', { granularity: 'word' }) : null
 }
 
-function tokenize(text: string, segmenter: Segmenter | null) {
+function tokenize(text: string, segmenter: Segmenter | null, extraStopwords?: Set<string>) {
   const clean = text.replace(emojiPattern, ' ').replace(/https?:\/\/\S+/g, ' ')
   const tokens: string[] = []
   if (segmenter) {
@@ -350,7 +411,7 @@ function tokenize(text: string, segmenter: Segmenter | null) {
   return tokens
     .map((token) => token.trim().toLowerCase())
     .map((token) => (/^(.)\1+$/u.test(token) ? token.slice(0, 1).repeat(2) : token))
-    .filter((token) => [...token].length >= 2 && !STOPWORDS.has(token) && !/^[\d.:%]+$/.test(token))
+    .filter((token) => [...token].length >= 2 && !STOPWORDS.has(token) && !extraStopwords?.has(token) && !/^[\d.:%]+$/.test(token))
 }
 
 function rankDistinct(stats: KeywordStat[], speaker: Speaker) {
@@ -367,11 +428,13 @@ function rankDistinct(stats: KeywordStat[], speaker: Speaker) {
     .map(({ stat }) => stat)
 }
 
-export function buildLanguage(messages: ChatMessage[]): LanguageAnalytics {
+export function buildLanguage(messages: ChatMessage[], dictionary?: Dictionary): LanguageAnalytics {
   const segmenter = createSegmenter()
+  const PHRASE_LIST = phrasesFor(dictionary)
+  const stopwords = new Set((dictionary?.stopwords ?? []).map((word) => word.trim().toLowerCase()).filter(Boolean))
   const words = new Map<string, KeywordStat>()
   const emojis = new Map<string, KeywordStat>()
-  const phrases: PhraseStat[] = PHRASES.map(({ label }) => ({ label, mine: 0, partner: 0, firstDate: '', firstMessageId: '' }))
+  const phrases: PhraseStat[] = PHRASE_LIST.map(({ label }) => ({ label, mine: 0, partner: 0, firstDate: '', firstMessageId: '' }))
   const longest: PerSpeaker<ChatMessage | null> = { me: null, partner: null }
 
   const bump = (map: Map<string, KeywordStat>, word: string, speaker: Speaker) => {
@@ -388,7 +451,7 @@ export function buildLanguage(messages: ChatMessage[]): LanguageAnalytics {
       if (!EMOJI_EXCLUDE.has(match[0])) bump(emojis, match[0], speaker)
     }
 
-    PHRASES.forEach(({ pattern }, index) => {
+    PHRASE_LIST.forEach(({ pattern }, index) => {
       if (!pattern.test(content)) return
       const phrase = phrases[index]
       phrase[speaker === 'me' ? 'mine' : 'partner'] += 1
@@ -402,7 +465,7 @@ export function buildLanguage(messages: ChatMessage[]): LanguageAnalytics {
     const current = longest[speaker]
     if (!current || length > [...current.content].length) longest[speaker] = message
 
-    new Set(tokenize(content, segmenter)).forEach((token) => bump(words, token, speaker))
+    new Set(tokenize(content, segmenter, stopwords)).forEach((token) => bump(words, token, speaker))
   })
 
   const allWords = [...words.values()].sort((a, b) => b.count - a.count)
@@ -422,10 +485,15 @@ const COUNT_MARKS = [520, 1314, 10000, 52000, 100000, 131400]
 
 function lateNightScore(message: ChatMessage) {
   const minutes = Number(message.time.slice(0, 2)) * 60 + Number(message.time.slice(3, 5))
-  return minutes < 300 ? minutes : -1
+  return minutes < metrics.lateNightEndHour * 60 ? minutes : -1
 }
 
-export function buildMilestones(messages: ChatMessage[], analytics: ChatAnalytics, profile: Profile): Milestone[] {
+/** 在一起 for a couple, 认识 for everyone else. */
+export function togetherWord(profile: Profile) {
+  return !profile.relation || profile.relation === 'lover' ? '在一起' : '认识'
+}
+
+export function buildMilestones(messages: ChatMessage[], analytics: ChatAnalytics, profile: Profile, dictionary?: Dictionary): Milestone[] {
   if (!messages.length) return []
   const milestones: Milestone[] = []
   const name = (speaker: Speaker) => (speaker === 'me' ? profile.myName : profile.partnerName)
@@ -446,12 +514,12 @@ export function buildMilestones(messages: ChatMessage[], analytics: ChatAnalytic
   if (profile.anniversary) {
     // the anniversary itself is day 1, so day N is N - 1 days later; years follow the calendar
     const marks: Array<[string, string, string]> = [
-      ['0', profile.anniversary, '在一起的那一天'],
-      ...[100, 520, 1000, 1314, 2000].map((day): [string, string, string] => [`d${day}`, addDays(profile.anniversary, day - 1), `在一起第 ${day} 天`]),
+      ['0', profile.anniversary, `${togetherWord(profile)}的那一天`],
+      ...[100, 520, 1000, 1314, 2000].map((day): [string, string, string] => [`d${day}`, addDays(profile.anniversary, day - 1), `${togetherWord(profile)}第 ${day} 天`]),
     ]
     const yearLabels = ['', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十']
     for (let year = 1; addYears(profile.anniversary, year) <= last.date; year += 1) {
-      marks.push([`y${year}`, addYears(profile.anniversary, year), `在一起${yearLabels[year] ?? ` ${year} `}周年`])
+      marks.push([`y${year}`, addYears(profile.anniversary, year), `${togetherWord(profile)}${yearLabels[year] ?? ` ${year} `}周年`])
     }
     marks.forEach(([key, date, title]) => {
       if (date < first.date || date > last.date) return
@@ -584,7 +652,12 @@ export function buildMilestones(messages: ChatMessage[], analytics: ChatAnalytic
     )
   }
 
-  const phraseTargets: Array<[string, RegExp]> = [['第一次说「晚安」', /晚安/], ['第一次说「想你」', /想你/], ['第一次说「喜欢你」或「爱你」', /喜欢你|爱你/], ['第一次叫「老公」或「老婆」', /老公|老婆/]]
+  const phraseTargets: Array<[string, RegExp]> = [['第一次说「晚安」', /晚安/], ['第一次说「想你」', /想你/], ['第一次说「喜欢你」或「爱你」', /喜欢你|爱你/]]
+  if (!profile.relation || profile.relation === 'lover') phraseTargets.push(['第一次叫「老公」或「老婆」', /老公|老婆/])
+  ;(dictionary?.firsts ?? []).forEach((line) => {
+    const parsed = parseDictionaryLine(line)
+    if (parsed) phraseTargets.push([`第一次说「${parsed.label}」`, parsed.pattern])
+  })
   phraseTargets.forEach(([title, pattern], index) => {
     const message = messages.find((item) => item.type === 'text' && pattern.test(item.content))
     if (!message) return

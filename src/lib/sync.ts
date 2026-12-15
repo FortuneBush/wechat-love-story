@@ -68,16 +68,20 @@ export function mergeLatest(current: ChatMessage[], fresh: ChatMessage[]) {
   return { messages, added: fresh.filter((message) => message.ts > lastKnown).length }
 }
 
-/** Writes the synced default archive back to local/default-archive.json (dev / preview server only). */
-export async function saveDefaultArchive(archive: Snapshot, messages: ChatMessage[], origin: ArchiveOrigin) {
+/**
+ * Writes the default archive back to local/default-archive.json (dev / preview server only):
+ * after a sync, and when its names, bookmarks, notes or words change.
+ */
+export async function saveDefaultArchive(archive: Snapshot, messages: ChatMessage[]) {
   const payload: SnapshotPayload = {
     version: 1,
     sourceName: archive.sourceName,
     generatedAt: archive.generatedAt,
-    syncedAt: new Date().toISOString(),
+    syncedAt: archive.syncedAt,
     profile: archive.profile,
     defaultRange: archive.defaultRange,
-    origin,
+    origin: archive.origin,
+    extras: archive.extras,
     rows: encodeSnapshotRows(messages),
   }
   const response = await fetch('/api/default-archive', {

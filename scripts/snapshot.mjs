@@ -174,11 +174,25 @@ if (!roles.includes('me') || !roles.includes('partner')) {
 
 const messages = lib.applyParticipantRoles(parsed.messages, roleMap).sort((a, b) => a.ts - b.ts)
 const leading = (role) => parsed.participants.filter((participant) => roleMap[participant.name] === role)[0]?.name ?? ''
-const profile = {
-  myName: (args['my-name'] ?? leading('me')).slice(0, 12) || '我',
-  partnerName: (args['partner-name'] ?? leading('partner')).slice(0, 12) || 'TA',
-  anniversary: args.anniversary ?? '',
+// The default archive of the same chat holds what was set in the page — names, birthdays,
+// bookmarks, notes, words — so a refresh keeps them and a snapshot carries them along.
+async function readPreviousDefault() {
+  try {
+    const previous = JSON.parse(await readFile(join(root, 'local', 'default-archive.json'), 'utf8'))
+    const same = (source.origin && previous.origin?.username === source.origin.username) || previous.sourceName === source.name
+    return same ? previous : null
+  } catch {
+    return null
+  }
 }
+const previous = await readPreviousDefault()
+const profile = {
+  ...(previous?.profile ?? {}),
+  myName: (args['my-name'] ?? previous?.profile?.myName ?? leading('me')).slice(0, 12) || '我',
+  partnerName: (args['partner-name'] ?? previous?.profile?.partnerName ?? leading('partner')).slice(0, 12) || 'TA',
+  anniversary: args.anniversary ?? previous?.profile?.anniversary ?? '',
+}
+if (previous) step('沿用本机默认档案里的称呼、收藏、备注和词典')
 const firstDate = messages[0].date
 const lastDate = messages[messages.length - 1].date
 const defaultRange = args.from || args.to ? { start: args.from ?? firstDate, end: args.to ?? lastDate } : undefined
@@ -192,6 +206,7 @@ const payload = {
   generatedAt: new Date().toISOString(),
   profile,
   defaultRange,
+  ...(previous?.extras ? { extras: previous.extras } : {}),
   rows: lib.encodeSnapshotRows(messages),
 }
 
@@ -200,7 +215,8 @@ if (args['as-default']) {
   await mkdir(localDir, { recursive: true })
   const defaultPath = join(localDir, 'default-archive.json')
   // the contact's wxid lets the page pull in new messages later; shareable snapshots never carry it
-  await writeFile(defaultPath, JSON.stringify(source.origin ? { ...payload, origin: source.origin } : payload))
+  const origin = source.origin ?? previous?.origin
+  await writeFile(defaultPath, JSON.stringify(origin ? { ...payload, origin } : payload))
   step(`默认档案：${defaultPath}`)
   console.log('\n✔ 完成。重新打开 npm run dev 的页面，没有手动导入过别的档案时就会直接显示这份数据。\n')
   process.exit(0)

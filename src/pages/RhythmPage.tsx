@@ -6,6 +6,7 @@ import { CalendarHeatmap, WeekHourHeatmap } from '../components/Heatmaps'
 import { COLORS, EmptyState, MetricCard, PageIntro, PanelHeading, SplitBar, axisTick, tooltipStyle } from '../components/ui'
 import { formatMinutes, formatNumber, formatShortDate } from '../lib/format'
 import type { ChatAnalytics, Profile } from '../types'
+import { gapLabel, lateNightLabel } from '../lib/analytics'
 
 export default function RhythmPage({
   analytics,
@@ -50,7 +51,7 @@ export default function RhythmPage({
         <MetricCard accent="mint" icon={MessagesSquare} label="对话次数" value={<AnimatedNumber value={analytics.sessions} />} context={<>平均每次 <span className="metric-neutral">{perSession}</span> 条消息</>} />
         <MetricCard accent="coral" icon={Flame} label="最长连续聊天" value={<><AnimatedNumber value={analytics.longestStreak.days} /> 天</>} context={analytics.longestStreak.start ? <>{formatShortDate(analytics.longestStreak.start)} — {formatShortDate(analytics.longestStreak.end)}</> : '暂无'} />
         <MetricCard accent="gold" icon={Hourglass} label="最长一次沉默" value={<><AnimatedNumber value={analytics.longestSilence.days} /> 天</>} context={analytics.longestSilence.days ? <>{formatShortDate(analytics.longestSilence.start)} — {formatShortDate(analytics.longestSilence.end)}</> : '每天都有聊天'} />
-        <MetricCard accent="lilac" icon={Moon} label="凌晨消息" value={<AnimatedNumber value={analytics.lateNight.me + analytics.lateNight.partner} />} context={<>0–5 点 · {names.me} {analytics.lateNight.me} / {names.partner} {analytics.lateNight.partner}</>} />
+        <MetricCard accent="lilac" icon={Moon} label="凌晨消息" value={<AnimatedNumber value={analytics.lateNight.me + analytics.lateNight.partner} />} context={<>{lateNightLabel()} · {names.me} {analytics.lateNight.me} / {names.partner} {analytics.lateNight.partner}</>} />
       </section>
 
       <section className="panel calendar-panel">
@@ -114,7 +115,7 @@ export default function RhythmPage({
         </article>
 
         <article className="panel">
-          <PanelHeading eyebrow="05 · 对话结构" title="每一次对话的开头和结尾" description="沉默 3 小时以上再开口，算作一次新的对话。" />
+          <PanelHeading eyebrow="05 · 对话结构" title="每一次对话的开头和结尾" description={`沉默 ${gapLabel()}以上再开口，算作一次新的对话。`} />
           <div className="conversation-stats">
             <StatRow label="先开口" mine={analytics.sessionStarters.me} partner={analytics.sessionStarters.partner} names={names} unit="次" />
             <StatRow label="说最后一句" mine={analytics.sessionEnders.me} partner={analytics.sessionEnders.partner} names={names} unit="次" />

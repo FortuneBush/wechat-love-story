@@ -1,5 +1,7 @@
 import {
   Activity,
+  ArrowLeftRight,
+  ChevronsUpDown,
   AudioLines,
   Clapperboard,
   LineChart,
@@ -25,8 +27,11 @@ import ShareCardDialog from './components/ShareCardDialog'
 import { usePointerGlow, useScrollReveal, useScrolled } from './components/motion'
 import { demoProfile, getDemoMessages } from './data/demo'
 import {
+  applyDayStart,
   archiveYears,
   buildAnalytics,
+  DEFAULT_METRICS,
+  setMetricSettings,
   buildLanguage,
   buildMilestones,
   filterByWindow,
@@ -34,6 +39,7 @@ import {
   rangeLabels,
   rangeYear,
   resolveRange,
+  togetherWord,
   sortMessages,
   type RangeOption,
   type RangeWindow,
@@ -43,7 +49,24 @@ import { applyParticipantRoles, parseChatFile } from './lib/importer'
 import { buildInsights } from './lib/insights'
 import { buildMedia } from './lib/media'
 import { buildTrends } from './lib/trends'
-import { clearArchive, downloadBlob, loadArchive, loadProfile, saveArchive, saveProfile } from './lib/storage'
+import { archiveSpan, swapProfile, swapSpeakers } from './lib/archive'
+import {
+  deleteArchive,
+  downloadBlob,
+  listArchives,
+  loadActiveId,
+  loadArchiveMessages,
+  loadMetrics,
+  loadPerspective,
+  newArchiveId,
+  normalizeExtras,
+  saveActiveId,
+  saveArchive,
+  saveMeta,
+  saveMetrics,
+  savePerspective,
+  type ArchiveMeta,
+} from './lib/storage'
 import { loadDefaultArchive, snapshot, type ArchiveOrigin, type Snapshot } from './lib/snapshot'
 import { canSyncWeChat, fetchLatest, mergeLatest, resolveOrigin, saveDefaultArchive } from './lib/sync'
 import { daysBetween, toDateString } from './lib/time'
@@ -56,8 +79,8 @@ import PrintReport from './pages/PrintReport'
 import RhythmPage from './pages/RhythmPage'
 import StoryPage from './pages/StoryPage'
 import TrendsPage from './pages/TrendsPage'
-import SettingsPage from './pages/SettingsPage'
-import type { ChatImportResult, ChatMessage, LanguageAnalytics, Profile, Speaker } from './types'
+import SettingsPage, { type ArchiveEntry } from './pages/SettingsPage'
+import type { ArchiveExtras, ChatImportResult, ChatMessage, Dictionary, LanguageAnalytics, MetricSettings, Profile, Speaker } from './types'
 
 export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'moments' | 'replay' | 'import' | 'settings' | 'print'
 
@@ -109,16 +132,25 @@ function App() {
   const [booting, setBooting] = useState(!snapshot)
   const [messages, setMessages] = useState<ChatMessage[]>(() => snapshot?.messages ?? [])
   const [sourceName, setSourceName] = useState(snapshot?.sourceName ?? '')
-  const [isDemo, setIsDemo] = useState(false)
-  const [isDefault, setIsDefault] = useState(false)
+  /** 'default' (this machine's default archive), 'demo', 'snapshot' or an imported archive's id */
+  const [activeId, setActiveId] = useState(snapshot ? 'snapshot' : '')
+  const isDemo = activeId === 'demo'
+  const isDefault = activeId === 'default'
+  const [archives, setArchives] = useState<ArchiveMeta[]>([])
   const defaultArchive = useRef<Snapshot | null>(null)
-  const [profile, setProfile] = useState<Profile>(() => snapshot?.profile ?? loadProfile(demoProfile))
+  const [hasDefault, setHasDefault] = useState(false)
+  const [profile, setProfile] = useState<Profile>(() => snapshot?.profile ?? demoProfile)
+  const [extras, setExtras] = useState<ArchiveExtras>(() => normalizeExtras(snapshot?.extras))
+  const [metrics, setMetrics] = useState<MetricSettings>(() => snapshot?.metrics ?? loadMetrics(DEFAULT_METRICS))
+  /** Show the archive from the other person's side: their messages become "mine". */
+  const [swapped, setSwapped] = useState(() => !snapshot && loadPerspective())
   const [view, setViewState] = useState<AppView>(viewFromHash)
   const [range, setRange] = useState<RangeOption>(snapshot ? (snapshot.defaultRange ? 'custom' : 'all') : '90')
   const [customRange, setCustomRange] = useState<RangeWindow>(snapshot?.defaultRange ?? { start: '', end: '' })
   const [replayTarget, setReplayTarget] = useState<ReplayTarget | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
   /** The WeChat contact the imported archive came from (the default archive keeps its own). */
   const [archiveOrigin, setArchiveOrigin] = useState<ArchiveOrigin | undefined>(undefined)
   /** Set once the current archive is known to be syncable from this computer's WeChat. */
@@ -156,8 +188,9 @@ function App() {
   const showDemo = useCallback(() => {
     setMessages(getDemoMessages())
     setSourceName('演示数据')
-    setIsDemo(true)
-    setIsDefault(false)
+    setActiveId('demo')
+    setProfile(demoProfile)
+    setExtras(normalizeExtras(null))
     setArchiveOrigin(undefined)
     setSyncedAt('')
     setRange('90')
@@ -166,45 +199,104 @@ function App() {
   const showDefault = useCallback((archive: Snapshot) => {
     setMessages(archive.messages)
     setSourceName(archive.sourceName)
-    setIsDemo(false)
-    setIsDefault(true)
+    setActiveId('default')
+    setProfile(archive.profile)
+    setExtras(normalizeExtras(archive.extras))
     setArchiveOrigin(undefined)
     setSyncedAt(archive.syncedAt ?? '')
     setRange(archive.defaultRange ? 'custom' : 'all')
     setCustomRange(archive.defaultRange ?? { start: '', end: '' })
-    // adopt its names unless the user already chose their own in Settings
-    setProfile((current) => {
-      const untouched = current.myName === demoProfile.myName && current.partnerName === demoProfile.partnerName
-      const anniversary = current.anniversary === demoProfile.anniversary ? archive.profile.anniversary : current.anniversary
-      return untouched ? { ...archive.profile, anniversary: archive.profile.anniversary || anniversary } : { ...current, anniversary }
-    })
   }, [])
 
+  const showImported = useCallback((meta: ArchiveMeta, archiveMessages: ChatMessage[]) => {
+    setMessages(sortMessages(archiveMessages))
+    setSourceName(meta.sourceName)
+    setActiveId(meta.id)
+    setProfile(meta.profile)
+    setExtras(normalizeExtras(meta.extras))
+    setArchiveOrigin(meta.origin)
+    setSyncedAt(meta.origin ? meta.savedAt : '')
+    setRange('all')
+  }, [])
+
+  /** Opens another saved archive ('default', 'demo' or an imported id) and remembers the choice. */
+  const switchArchive = useCallback(async (id: string, list?: ArchiveMeta[]) => {
+    const metas = list ?? archives
+    const meta = metas.find((item) => item.id === id)
+    if (meta) {
+      const archiveMessages = await loadArchiveMessages(id)
+      if (archiveMessages) {
+        showImported(meta, archiveMessages)
+        saveActiveId(id)
+        return true
+      }
+    }
+    if (id === 'default' && defaultArchive.current) {
+      showDefault(defaultArchive.current)
+      saveActiveId('default')
+      return true
+    }
+    if (id === 'demo') {
+      showDemo()
+      saveActiveId('demo')
+      return true
+    }
+    return false
+  }, [archives, showDefault, showDemo, showImported])
+
+  // Outside a snapshot: reopen the archive used last time, else the newest imported one,
+  // else this machine's default archive, else the fictional demo.
   useEffect(() => {
     if (snapshot) return
     let cancelled = false
-    void Promise.all([loadArchive(), loadDefaultArchive()]).then(([imported, fallback]) => {
+    void Promise.all([listArchives(), loadDefaultArchive()]).then(async ([metas, fallback]) => {
       if (cancelled) return
       defaultArchive.current = fallback
-      if (imported) {
-        setMessages(sortMessages(imported.messages))
-        setSourceName(imported.sourceName)
-        setArchiveOrigin(imported.origin)
-        setSyncedAt(imported.origin ? imported.savedAt : '')
-        setRange('all')
-      } else if (fallback) {
-        showDefault(fallback)
-      } else {
-        showDemo()
+      setHasDefault(Boolean(fallback))
+      setArchives(metas)
+      const wanted = loadActiveId()
+      const order = [wanted, ...metas.map((meta) => meta.id), 'default', 'demo'].filter(Boolean)
+      for (const id of order) {
+        if (cancelled) return
+        if (await switchArchive(id, metas)) break
       }
       setBooting(false)
     })
     return () => { cancelled = true }
-  }, [showDefault, showDemo])
+    // run once: switchArchive is passed the list it needs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
-    if (!snapshot) saveProfile(profile)
-  }, [profile])
+    if (!snapshot) saveMetrics(metrics)
+  }, [metrics])
+  useEffect(() => {
+    if (!snapshot) savePerspective(swapped)
+  }, [swapped])
+
+  /* ---------------------- names, bookmarks, notes, words ---------------------- */
+
+  const defaultSaveTimer = useRef(0)
+  /** Saves what the people changed (names, bookmarks, notes, words) where the archive lives. */
+  const updateArchive = useCallback((change: { profile?: Profile; extras?: ArchiveExtras }) => {
+    if (change.profile) setProfile(change.profile)
+    if (change.extras) setExtras(change.extras)
+    if (activeId === 'default' && defaultArchive.current) {
+      defaultArchive.current = { ...defaultArchive.current, ...change }
+      // the default archive is one file; write it once typing has settled
+      window.clearTimeout(defaultSaveTimer.current)
+      defaultSaveTimer.current = window.setTimeout(() => {
+        const archive = defaultArchive.current
+        if (archive) void saveDefaultArchive(archive, archive.messages).catch(() => showToast('没能写回默认档案，修改只在这次打开时有效'))
+      }, 800)
+      return
+    }
+    const meta = archives.find((item) => item.id === activeId)
+    if (!meta) return
+    const next = { ...meta, ...change }
+    setArchives((current) => current.map((item) => (item.id === next.id ? next : item)))
+    void saveMeta(next).catch(() => showToast('浏览器没能保存这次修改'))
+  }, [activeId, archives, showToast])
 
   /* --------------------------------- sync --------------------------------- */
 
@@ -215,7 +307,7 @@ function App() {
   const runSync = useCallback(async (target: ArchiveOrigin, quiet: boolean) => {
     const before = messagesRef.current
     const intoDefault = isDefault
-    const name = sourceName
+    const meta = archives.find((item) => item.id === activeId)
     setSyncing(true)
     try {
       const fresh = await fetchLatest(target)
@@ -225,10 +317,13 @@ function App() {
       const changed = added > 0 || merged.length !== before.length
       const now = new Date().toISOString()
       if (intoDefault && defaultArchive.current) {
-        if (changed || !defaultArchive.current.origin) await saveDefaultArchive(defaultArchive.current, merged, target)
+        const hadOrigin = Boolean(defaultArchive.current.origin)
         defaultArchive.current = { ...defaultArchive.current, messages: merged, origin: target, syncedAt: now }
-      } else if (changed || !archiveOrigin) {
-        await saveArchive({ messages: merged, sourceName: name, savedAt: now, origin: target })
+        if (changed || !hadOrigin) await saveDefaultArchive(defaultArchive.current, merged)
+      } else if (meta && (changed || !meta.origin)) {
+        const next = { ...meta, savedAt: now, origin: target, ...archiveSpan(merged) }
+        await saveArchive(next, merged)
+        setArchives((current) => current.map((item) => (item.id === next.id ? next : item)))
         setArchiveOrigin(target)
       }
       if (changed) setMessages(merged)
@@ -240,7 +335,7 @@ function App() {
     } finally {
       setSyncing(false)
     }
-  }, [archiveOrigin, isDefault, showToast, sourceName])
+  }, [activeId, archives, isDefault, showToast])
 
   // Find out whether this archive came from this computer's WeChat; if so, bring it up to date once.
   const autoSynced = useRef(new Set<string>())
@@ -258,25 +353,37 @@ function App() {
       const target = await resolveOrigin(known, sourceName).catch(() => null)
       if (cancelled || !target) return
       setSyncTarget(target)
-      const key = `${isDefault ? 'default' : 'imported'}:${target.username}`
+      const key = `${activeId}:${target.username}`
       if (autoSynced.current.has(key)) return
       autoSynced.current.add(key)
       void runSyncRef.current(target, true)
     })()
     return () => { cancelled = true }
-  }, [booting, isDemo, isDefault, sourceName])
-  useEffect(() => setShareOpen(false), [view])
+  }, [booting, isDemo, isDefault, activeId, sourceName])
+  useEffect(() => {
+    setShareOpen(false)
+    setSwitcherOpen(false)
+  }, [view])
 
   /* ------------------------------ derived data ----------------------------- */
 
-  const window_ = useMemo(() => resolveRange(messages, range, customRange), [messages, range, customRange])
-  const filtered = useMemo(() => filterByWindow(messages, window_), [messages, window_])
-  const analytics = useMemo(() => buildAnalytics(filtered, window_), [filtered, window_])
+  // the counting rules every computation below reads; set before any of them runs
+  setMetricSettings(metrics)
+  /** From the other person's side when the perspective is swapped; used for replay too. */
+  const viewMessages = useMemo(() => (swapped ? swapSpeakers(messages) : messages), [messages, swapped])
+  const viewProfile = useMemo(() => (swapped ? swapProfile(profile) : profile), [profile, swapped])
+  /** Messages with their "logical day": a chat past midnight stays on the evening it began. */
+  const dayMessages = useMemo(() => applyDayStart(viewMessages, metrics.dayStartHour), [viewMessages, metrics.dayStartHour])
+  const window_ = useMemo(() => resolveRange(dayMessages, range, customRange), [dayMessages, range, customRange])
+  const filtered = useMemo(() => filterByWindow(dayMessages, window_), [dayMessages, window_])
+  // metrics is a dependency: it changes how sessions, late night and days are counted
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const analytics = useMemo(() => buildAnalytics(filtered, window_), [filtered, window_, metrics])
   const previous = useMemo(() => {
     if (range === 'all' || !window_) return null
     const prevWindow = previousWindow(window_, range)
-    const prevMessages = filterByWindow(messages, prevWindow)
-    if (!prevMessages.length || !prevWindow || prevWindow.start < messages[0].date) return null
+    const prevMessages = filterByWindow(dayMessages, prevWindow)
+    if (!prevMessages.length || !prevWindow || prevWindow.start < dayMessages[0].date) return null
     const activeDays = new Set(prevMessages.map((message) => message.date)).size
     return {
       total: prevMessages.length,
@@ -284,21 +391,23 @@ function App() {
       averagePerDay: Math.round(prevMessages.length / Math.max(1, activeDays)),
       label: rangeYear(range) ? '去年同期' : '上一段时间',
     }
-  }, [messages, range, window_])
+  }, [dayMessages, range, window_])
   const storyYear = rangeYear(range)
-  const years = useMemo(() => archiveYears(messages), [messages])
+  const years = useMemo(() => archiveYears(dayMessages), [dayMessages])
   // word segmentation is the slowest step, so only run it when a page needs it
   const needsLanguage = view === 'language' || view === 'story' || view === 'print' || shareOpen
   // It blocks for a couple of seconds on large archives, so let the loading state paint first.
-  const [languageResult, setLanguageResult] = useState<{ source: ChatMessage[]; value: LanguageAnalytics } | null>(null)
-  const language = languageResult?.source === filtered ? languageResult.value : null
+  const dictionary = extras.dictionary
+  const [languageResult, setLanguageResult] = useState<{ source: ChatMessage[]; dictionary: Dictionary; value: LanguageAnalytics } | null>(null)
+  const languageFresh = languageResult?.source === filtered && languageResult.dictionary === dictionary
+  const language = languageFresh ? languageResult.value : null
   useEffect(() => {
-    if (!needsLanguage || languageResult?.source === filtered) return
+    if (!needsLanguage || languageFresh) return
     let cancelled = false
     let second = 0
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        if (!cancelled) setLanguageResult({ source: filtered, value: buildLanguage(filtered) })
+        if (!cancelled) setLanguageResult({ source: filtered, dictionary, value: buildLanguage(filtered, dictionary) })
       })
     })
     return () => {
@@ -306,21 +415,23 @@ function App() {
       cancelAnimationFrame(first)
       cancelAnimationFrame(second)
     }
-  }, [needsLanguage, filtered, languageResult])
+  }, [needsLanguage, filtered, dictionary, languageFresh])
   const media = useMemo(
     () => (view === 'media' || view === 'story' || view === 'print' ? buildMedia(filtered, analytics.spanDays) : null),
     [view, filtered, analytics.spanDays],
   )
   const milestones = useMemo(() => {
-    if (view !== 'moments' && view !== 'story' && view !== 'print') return []
-    return buildMilestones(messages, buildAnalytics(messages, resolveRange(messages, 'all', { start: '', end: '' })), profile)
-  }, [view, messages, profile])
+    if (view !== 'moments' && view !== 'story' && view !== 'print' && view !== 'overview') return []
+    return buildMilestones(dayMessages, buildAnalytics(dayMessages, resolveRange(dayMessages, 'all', { start: '', end: '' })), viewProfile, dictionary)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, dayMessages, viewProfile, dictionary, metrics])
   // per-month changes and the time spent on each other; one cheap pass, used by several pages
-  const trends = useMemo(() => buildTrends(filtered, analytics.spanDays), [filtered, analytics.spanDays])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const trends = useMemo(() => buildTrends(filtered, analytics.spanDays), [filtered, analytics.spanDays, metrics])
   const companion = trends.companion
   const insights = useMemo(
-    () => buildInsights(analytics, profile, previous?.total ?? null, companion, previous?.label),
-    [analytics, profile, previous, companion],
+    () => buildInsights(analytics, viewProfile, previous?.total ?? null, companion, previous?.label),
+    [analytics, viewProfile, previous, companion],
   )
 
   const togetherDays = useMemo(() => {
@@ -329,8 +440,8 @@ function App() {
   }, [profile.anniversary, messages])
 
   const shareData = useMemo(
-    () => (language ? { analytics, language, profile, togetherDays, callSeconds: companion.callSeconds } : null),
-    [analytics, language, profile, togetherDays, companion.callSeconds],
+    () => (language ? { analytics, language, profile: viewProfile, togetherDays, callSeconds: companion.callSeconds } : null),
+    [analytics, language, viewProfile, togetherDays, companion.callSeconds],
   )
 
   /* -------------------------------- actions -------------------------------- */
@@ -409,18 +520,32 @@ function App() {
   const loadIntoWorkbench = (result: ChatImportResult, roles: Record<string, Speaker>, origin?: ArchiveOrigin) => {
     if (!result.messages.length) return
     const mapped = sortMessages(applyParticipantRoles(result.messages, roles))
-    setMessages(mapped)
-    if (isDemo && profile.anniversary === demoProfile.anniversary) setProfile((current) => ({ ...current, anniversary: '' }))
-    setSourceName(result.fileName)
-    setIsDemo(false)
-    setIsDefault(false)
-    setArchiveOrigin(origin)
-    const savedAt = new Date().toISOString()
-    setSyncedAt(origin ? savedAt : '')
-    setRange('all')
+    // the same chat imported again replaces its archive (and keeps its names, bookmarks and notes)
+    const existing = archives.find((meta) => (origin && meta.origin?.username === origin.username) || meta.sourceName === result.fileName)
+    const partner = result.participants
+      .filter((participant) => roles[participant.name] === 'partner')
+      .sort((a, b) => b.messageCount - a.messageCount)[0]?.name
+    const meta: ArchiveMeta = {
+      id: existing?.id ?? newArchiveId(),
+      sourceName: result.fileName,
+      savedAt: new Date().toISOString(),
+      origin: origin ?? existing?.origin,
+      profile: existing?.profile ?? {
+        // "me" is the same person in every archive; the other side comes from the chat
+        myName: isDemo ? demoProfile.myName : profile.myName,
+        partnerName: (origin?.name ?? partner ?? 'TA').slice(0, 8),
+        anniversary: '',
+        relation: 'lover',
+      },
+      extras: existing?.extras ?? normalizeExtras(null),
+      ...archiveSpan(mapped),
+    }
+    showImported(meta, mapped)
+    setArchives((current) => [meta, ...current.filter((item) => item.id !== meta.id)])
+    saveActiveId(meta.id)
     setView('overview')
-    void saveArchive({ messages: mapped, sourceName: result.fileName, savedAt, origin })
-      .then(() => showToast(`已载入并在本地保存 ${formatNumber(mapped.length)} 条消息`))
+    void saveArchive(meta, mapped)
+      .then(() => showToast(existing ? `已更新这份档案：${formatNumber(mapped.length)} 条消息` : `已载入并在本地保存 ${formatNumber(mapped.length)} 条消息`))
       .catch(() => showToast(`已载入 ${formatNumber(mapped.length)} 条消息（浏览器未能保存，刷新后需重新导入）`))
   }
 
@@ -439,7 +564,7 @@ function App() {
   const handleExport = () => {
     const report = {
       source: sourceName,
-      profile,
+      profile: viewProfile,
       range: window_,
       generatedAt: new Date().toISOString(),
       overview: {
@@ -457,10 +582,10 @@ function App() {
       },
       insights,
       ...(() => {
-        const text = language ?? buildLanguage(filtered)
+        const text = language ?? buildLanguage(filtered, dictionary)
         return { topWords: text.topWords.slice(0, 20), phrases: text.phrases }
       })(),
-      milestones: buildMilestones(messages, buildAnalytics(messages, resolveRange(messages, 'all', customRange)), profile),
+      milestones: buildMilestones(dayMessages, buildAnalytics(dayMessages, resolveRange(dayMessages, 'all', customRange)), viewProfile, dictionary),
     }
     downloadBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), `chat-report-${toDateString(new Date())}.json`)
     showToast('分析报告已导出为 JSON')
@@ -478,17 +603,21 @@ function App() {
     showToast(`已导出 ${formatNumber(rows.length)} 条标准化消息`)
   }
 
-  const handleClearData = () => {
-    void clearArchive().finally(() => {
+  /** Deletes an imported archive from this browser; if it was open, opens the next one. */
+  const handleDeleteArchive = (id: string) => {
+    void deleteArchive(id).finally(() => {
+      const rest = archives.filter((meta) => meta.id !== id)
+      setArchives(rest)
+      if (id !== activeId) {
+        showToast('档案已删除')
+        return
+      }
       setImportResult(null)
       setDraftText('')
-      if (defaultArchive.current) {
-        showDefault(defaultArchive.current)
-        showToast('导入的档案已删除，已切回本机默认档案')
-      } else {
-        showDemo()
-        showToast('本地档案已删除，已切回演示数据')
-      }
+      const next = rest[0]?.id ?? (defaultArchive.current ? 'default' : 'demo')
+      void switchArchive(next, rest).then(() => {
+        showToast(next === 'default' ? '档案已删除，已切回本机默认档案' : next === 'demo' ? '档案已删除，已切回演示数据' : '档案已删除，已打开另一份档案')
+      })
     })
   }
 
@@ -528,6 +657,28 @@ function App() {
     </>
   )
 
+  const archiveEntries = useMemo<ArchiveEntry[]>(() => {
+    const entries: ArchiveEntry[] = archives.map((meta) => ({
+      id: meta.id,
+      title: `${meta.profile.myName} & ${meta.profile.partnerName}`,
+      detail: `${formatNumber(meta.messageCount)} 条 · ${meta.firstDate} 起 · ${meta.sourceName}`,
+      deletable: true,
+    }))
+    if (hasDefault && defaultArchive.current) {
+      const archive = defaultArchive.current
+      entries.unshift({
+        id: 'default',
+        title: `${archive.profile.myName} & ${archive.profile.partnerName}（本机默认）`,
+        detail: `${formatNumber(archive.messages.length)} 条 · ${archive.sourceName}`,
+        deletable: false,
+      })
+    }
+    entries.push({ id: 'demo', title: '演示数据', detail: '虚构的示例聊天，随时可以回来看看', deletable: false })
+    return entries
+    // the default archive lives in a ref; profile changes re-render through `profile`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [archives, hasDefault, profile, messages])
+
   const renderView = () => {
     switch (view) {
       case 'import':
@@ -549,27 +700,27 @@ function App() {
           />
         )
       case 'trends':
-        return <TrendsPage trends={trends} profile={profile} controls={rangeControls} onOpenReplay={openReplay} />
+        return <TrendsPage trends={trends} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} />
       case 'rhythm':
-        return <RhythmPage analytics={analytics} profile={profile} controls={rangeControls} onOpenReplay={openReplay} />
+        return <RhythmPage analytics={analytics} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} />
       case 'language':
         return language ? (
           <LanguagePage
             analytics={analytics}
             language={language}
-            profile={profile}
+            profile={viewProfile}
             controls={rangeControls}
             onSearch={(query) => openReplay({ query })}
             onOpenReplay={openReplay}
           />
         ) : <LanguageSkeleton count={filtered.length} />
       case 'media':
-        return media ? <MediaPage media={media} profile={profile} controls={rangeControls} onOpenReplay={openReplay} /> : null
+        return media ? <MediaPage media={media} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} /> : null
       case 'moments':
         return (
           <MomentsPage
             milestones={milestones}
-            profile={profile}
+            profile={viewProfile}
             firstDate={messages[0]?.date ?? ''}
             totalMessages={messages.length}
             onOpenReplay={openReplay}
@@ -581,18 +732,27 @@ function App() {
         return (
           <SettingsPage
             profile={profile}
-            isDemo={isDemo}
-            isDefault={isDefault}
+            dictionary={extras.dictionary}
+            metrics={metrics}
+            archives={archiveEntries}
+            activeId={activeId}
+            readOnly={isDemo}
             sourceName={sourceName}
             messageCount={messages.length}
             firstDate={messages[0]?.date ?? ''}
             lastDate={messages[messages.length - 1]?.date ?? ''}
             onSaveProfile={(next) => {
-              setProfile(next)
-              showToast('称呼和纪念日已保存')
+              updateArchive({ profile: next })
+              showToast('称呼和日子已保存')
             }}
+            onSaveDictionary={(next) => {
+              updateArchive({ extras: { ...extras, dictionary: next } })
+              showToast('词典已保存，正在重新统计')
+            }}
+            onChangeMetrics={setMetrics}
+            onSwitchArchive={(id) => void switchArchive(id)}
+            onDeleteArchive={handleDeleteArchive}
             onExportData={handleExportData}
-            onClearData={handleClearData}
             onGoImport={() => setView('import')}
           />
         )
@@ -606,20 +766,20 @@ function App() {
             trends={trends}
             milestones={milestones}
             insights={insights}
-            profile={profile}
+            profile={viewProfile}
             firstDate={messages[0]?.date ?? ''}
             lastDate={messages[messages.length - 1]?.date ?? ''}
             totalMessages={messages.length}
           />
         ) : null
       case 'replay':
-        return <ReplayPage messages={messages} profile={profile} target={replayTarget} />
+        return <ReplayPage messages={viewMessages} profile={viewProfile} target={replayTarget} />
       default:
         return (
           <OverviewPage
             analytics={analytics}
             previous={previous}
-            profile={profile}
+            profile={viewProfile}
             insights={insights}
             controls={rangeControls}
             togetherDays={togetherDays}
@@ -653,15 +813,56 @@ function App() {
           </div>
         </div>
 
-        <div className="couple-card">
-          <div className="couple-avatars" aria-hidden="true">
-            <span className="avatar-me">{profile.myName.slice(0, 1)}</span>
-            <span className="avatar-partner">{profile.partnerName.slice(0, 1)}</span>
-          </div>
-          <div className="couple-copy">
-            <strong>{profile.myName} & {profile.partnerName}</strong>
-            <small>{profile.anniversary ? `在一起第 ${formatNumber(togetherDays)} 天` : `认识第 ${formatNumber(togetherDays)} 天`}</small>
-          </div>
+        <div className="couple-switcher">
+          <button
+            type="button"
+            className={`couple-card ${snapshot ? 'static' : ''}`}
+            aria-haspopup={snapshot ? undefined : 'menu'}
+            aria-expanded={snapshot ? undefined : switcherOpen}
+            onClick={() => { if (!snapshot) setSwitcherOpen((open) => !open) }}
+          >
+            <div className="couple-avatars" aria-hidden="true">
+              <span className="avatar-me">{viewProfile.myName.slice(0, 1)}</span>
+              <span className="avatar-partner">{viewProfile.partnerName.slice(0, 1)}</span>
+            </div>
+            <div className="couple-copy">
+              <strong>{viewProfile.myName} & {viewProfile.partnerName}</strong>
+              <small>{profile.anniversary ? `${togetherWord(profile)}第 ${formatNumber(togetherDays)} 天` : `认识第 ${formatNumber(togetherDays)} 天`}</small>
+            </div>
+            {snapshot ? null : <ChevronsUpDown size={15} className="couple-caret" aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            className={`perspective-button ${swapped ? 'active' : ''}`}
+            onClick={() => setSwapped((value) => !value)}
+            title={swapped ? `换回 ${profile.myName} 的视角` : `换成 ${profile.partnerName} 的视角：TA 的消息会显示为「我」`}
+            aria-pressed={swapped}
+          >
+            <ArrowLeftRight size={13} aria-hidden="true" />
+            {swapped ? `正在以 ${profile.partnerName} 的视角查看` : `换成 ${profile.partnerName} 的视角`}
+          </button>
+          {switcherOpen && !snapshot ? (
+            <div className="archive-menu" role="menu">
+              {archiveEntries.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  role="menuitem"
+                  className={entry.id === activeId ? 'active' : ''}
+                  onClick={() => {
+                    setSwitcherOpen(false)
+                    if (entry.id !== activeId) void switchArchive(entry.id)
+                  }}
+                >
+                  <strong>{entry.title}</strong>
+                  <span>{entry.detail}</span>
+                </button>
+              ))}
+              <button type="button" role="menuitem" className="archive-menu-add" onClick={() => { setSwitcherOpen(false); setView('import') }}>
+                <Upload size={14} aria-hidden="true" /> 导入新的聊天
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <nav className="sidebar-nav" aria-label="分析导航">
@@ -768,7 +969,7 @@ function App() {
           media={media}
           companion={companion}
           milestones={milestones}
-          profile={profile}
+          profile={viewProfile}
           togetherDays={togetherDays}
           year={storyYear}
           previous={previous}

@@ -19,7 +19,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Too
 import HeroBanner from '../components/HeroBanner'
 import { AnimatedNumber } from '../components/motion'
 import { COLORS, EmptyState, MetricCard, PanelHeading, RingChart, Segmented, SplitBar, axisTick, tooltipStyle } from '../components/ui'
-import { aggregateTrend, suggestGranularity, type Granularity } from '../lib/analytics'
+import { aggregateTrend, gapLabel, suggestGranularity, type Granularity } from '../lib/analytics'
 import { formatDelta, formatMinutes, formatNumber, formatShortDate } from '../lib/format'
 import type { Insight } from '../lib/insights'
 import { formatDuration } from '../lib/media'
@@ -245,7 +245,7 @@ export default function OverviewPage({
                 <BalanceRow icon={<Sunrise size={13} />} label="先开口" mine={starts.me} partner={starts.partner} names={[myName, partnerName]} />
                 <BalanceRow icon={<Moon size={13} />} label="说最后一句" mine={ends.me} partner={ends.partner} names={[myName, partnerName]} />
               </div>
-              <div className="balance-footnote"><Heart size={14} fill="currentColor" aria-hidden="true" /> 沉默 3 小时以上再开口，算作一次新的对话</div>
+              <div className="balance-footnote"><Heart size={14} fill="currentColor" aria-hidden="true" /> 沉默 {gapLabel()}以上再开口，算作一次新的对话</div>
             </>
           ) : <EmptyState />}
         </article>
