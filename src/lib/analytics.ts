@@ -392,14 +392,47 @@ function createSegmenter(): Segmenter | null {
   return intl.Segmenter ? new intl.Segmenter('zh-CN', { granularity: 'word' }) : null
 }
 
-function tokenize(text: string, segmenter: Segmenter | null, extraStopwords?: Set<string>) {
+/**
+ * Characters that make up most of everyday chat. A run of single characters made only of
+ * these ("我也是", "你去吗") is ordinary grammar, not a new word.
+ */
+const COMMON_CHARS = new Set([...'我你他她它们的了吗呢吧啊呀哦嗯好去在是不也都就要想说看来有没和跟把被给让这那个还又很太真么啦嘛诶唉哎噢喔哇呃嘿呗咯一二三四五六七八九十上下大小多少点些儿到得地着过对会能可以吃睡走做'])
+
+/** One CJK character (all in the BMP, so plain string indexes work on runs of them). */
+const isCjk = (text: string) => text.length === 1 && text >= '\u3400' && text <= '\u9fff'
+
+/** "噜捏捏噜捏捏" → "噜捏捏": a run that is one piece said over and over. */
+function collapseRepeats(run: string) {
+  for (let size = 1; size <= run.length / 2; size += 1) {
+    if (run.length % size) continue
+    const piece = run.substring(0, size)
+    if (piece.repeat(run.length / size) === run) return size === 1 ? piece.repeat(2) : piece
+  }
+  return run
+}
+
+function tokenize(text: string, segmenter: Segmenter | null, extraStopwords?: Set<string>, runs?: string[]) {
   const clean = text.replace(emojiPattern, ' ').replace(/https?:\/\/\S+/g, ' ')
   const tokens: string[] = []
   if (segmenter) {
+    // The segmenter only knows dictionary words: a pet name or a coined word ("噜捏捏") comes
+    // out as single characters. Collect those runs so buildLanguage can find such words.
+    let run = ''
+    const endRun = () => {
+      // "我也是" is grammar; only runs with an unusual character can hold a new word
+      if (run.length >= 2 && [...run].some((char) => !COMMON_CHARS.has(char))) runs?.push(collapseRepeats(run))
+      run = ''
+    }
     for (const part of segmenter.segment(clean)) {
-      if (part.isWordLike === false) continue
+      if (part.isWordLike === false) {
+        endRun()
+        continue
+      }
+      if (runs && isCjk(part.segment)) run += part.segment
+      else endRun()
       tokens.push(part.segment)
     }
+    endRun()
   } else {
     // Fallback: CJK bigrams + latin words
     const runs = clean.match(/[一-龥]+|[a-zA-Z]{2,}/g) ?? []
@@ -412,6 +445,73 @@ function tokenize(text: string, segmenter: Segmenter | null, extraStopwords?: Se
     .map((token) => token.trim().toLowerCase())
     .map((token) => (/^(.)\1+$/u.test(token) ? token.slice(0, 1).repeat(2) : token))
     .filter((token) => [...token].length >= 2 && !STOPWORDS.has(token) && !extraStopwords?.has(token) && !/^[\d.:%]+$/.test(token))
+}
+
+/** Every word written in the dictionary (情话与昵称 and 「第一次说」), lowercased. */
+function dictionaryWords(dictionary?: Dictionary) {
+  const words = new Set<string>()
+  ;[...(dictionary?.phrases ?? []), ...(dictionary?.firsts ?? [])].forEach((line) => {
+    const trimmed = line.trim()
+    const list = trimmed.includes('=') ? trimmed.split('=', 2)[1] : trimmed
+    list.split(/[/|、,，]/).map((word) => word.trim().toLowerCase()).filter((word) => [...word].length >= 2).forEach((word) => words.add(word))
+  })
+  return [...words]
+}
+
+/** A new word has to turn up in at least this many messages. */
+const NEW_WORD_MIN = 5
+
+/**
+ * Finds coined words among the runs of single characters the segmenter left behind: every
+ * 2–4 character piece is counted (once per message), then
+ * - a piece that is just part of a longer frequent one ("噜捏" inside "噜捏捏") is dropped, and
+ * - a piece that is a common character stuck onto a much more frequent one ("好噜捏捏") is dropped.
+ */
+/** The 2–4 character pieces of a message's runs that hold at least one unusual character. */
+function piecesOf(runs: string[]) {
+  const pieces = new Set<string>()
+  runs.forEach((run) => {
+    for (let size = 2; size <= 4; size += 1) {
+      for (let start = 0; start + size <= run.length; start += 1) {
+        for (let index = start; index < start + size; index += 1) {
+          if (!COMMON_CHARS.has(run[index])) {
+            pieces.add(run.substring(start, start + size))
+            break
+          }
+        }
+      }
+    }
+  })
+  return pieces
+}
+
+export function discoverWords(entries: Array<{ runs: string[] }>, stopwords: Set<string>) {
+  const counts = new Map<string, number>()
+  entries.forEach(({ runs }) => {
+    piecesOf(runs).forEach((piece) => counts.set(piece, (counts.get(piece) ?? 0) + 1))
+  })
+  const frequent = [...counts.entries()].filter(([piece, count]) => count >= NEW_WORD_MIN && !STOPWORDS.has(piece) && !stopwords.has(piece))
+  const countOf = (piece: string) => counts.get(piece) ?? 0
+  const extension = ([piece, count]: [string, number]) => {
+    const chars = [...piece]
+    const head = chars.slice(1).join('')
+    const tail = chars.slice(0, -1).join('')
+    return (COMMON_CHARS.has(chars[0]) && countOf(head) >= count * 2) || (COMMON_CHARS.has(chars[chars.length - 1]) && countOf(tail) >= count * 2)
+  }
+  const kept = new Map(frequent.filter((entry) => !extension(entry)))
+  // a piece that mostly appears inside a longer kept one is only part of that word
+  const covered = new Set<string>()
+  kept.forEach((count, piece) => {
+    const chars = [...piece]
+    for (let size = 2; size < chars.length; size += 1) {
+      for (let start = 0; start + size <= chars.length; start += 1) {
+        const part = chars.slice(start, start + size).join('')
+        const partCount = kept.get(part)
+        if (partCount && count >= partCount * 0.75) covered.add(part)
+      }
+    }
+  })
+  return [...kept.keys()].filter((piece) => !covered.has(piece))
 }
 
 function rankDistinct(stats: KeywordStat[], speaker: Speaker) {
@@ -432,6 +532,8 @@ export function buildLanguage(messages: ChatMessage[], dictionary?: Dictionary):
   const segmenter = createSegmenter()
   const PHRASE_LIST = phrasesFor(dictionary)
   const stopwords = new Set((dictionary?.stopwords ?? []).map((word) => word.trim().toLowerCase()).filter(Boolean))
+  const customWords = dictionaryWords(dictionary).filter((word) => !stopwords.has(word))
+  const runsByMessage: Array<{ speaker: Speaker; runs: string[] }> = []
   const words = new Map<string, KeywordStat>()
   const emojis = new Map<string, KeywordStat>()
   const phrases: PhraseStat[] = PHRASE_LIST.map(({ label }) => ({ label, mine: 0, partner: 0, firstDate: '', firstMessageId: '' }))
@@ -465,8 +567,25 @@ export function buildLanguage(messages: ChatMessage[], dictionary?: Dictionary):
     const current = longest[speaker]
     if (!current || length > [...current.content].length) longest[speaker] = message
 
-    new Set(tokenize(content, segmenter, stopwords)).forEach((token) => bump(words, token, speaker))
+    const runs: string[] = []
+    const tokens = new Set(tokenize(content, segmenter, stopwords, runs))
+    // the pair's own words from the dictionary count even where the segmenter splits them up
+    customWords.forEach((word) => {
+      if (content.toLowerCase().includes(word)) tokens.add(word)
+    })
+    tokens.forEach((token) => bump(words, token, speaker))
+    if (runs.length) runsByMessage.push({ speaker, runs })
   })
+
+  // New words: pieces that keep turning up in the runs of single characters
+  const newWords = new Set(discoverWords(runsByMessage, stopwords).filter((word) => !customWords.includes(word)))
+  if (newWords.size) {
+    runsByMessage.forEach(({ speaker, runs }) => {
+      piecesOf(runs).forEach((piece) => {
+        if (newWords.has(piece)) bump(words, piece, speaker)
+      })
+    })
+  }
 
   const allWords = [...words.values()].sort((a, b) => b.count - a.count)
   return {
