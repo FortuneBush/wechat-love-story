@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "snapshot": "node scripts/snapshot.mjs",
     "set-default": "node scripts/snapshot.mjs --as-default",
+    "sync": "node scripts/sync.mjs",
     "share": "npm run build && node scripts/share.mjs"
   },
   "dependencies": {

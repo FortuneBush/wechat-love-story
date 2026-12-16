@@ -43,7 +43,7 @@ npm run dev       # 启动后打开终端里显示的地址
 
 第一次打开会看到内置的演示数据，可以先随便逛逛。想看自己的聊天：进入「导入聊天」，从本机微信一键提取，或拖入导出的 TXT / CSV / JSON 文件。
 
-其他命令：`npm run build`（类型检查并构建到 `dist/`）、`npm run preview`（本地预览构建结果）、`npm run snapshot`（生成离线网页与 PDF）、`npm run set-default`（设置本机默认档案）。
+其他命令：`npm run build`（类型检查并构建到 `dist/`）、`npm run preview`（本地预览构建结果）、`npm run snapshot`（生成离线网页与 PDF）、`npm run set-default`（设置本机默认档案）、`npm run sync`（立即从本机微信更新默认档案）。
 
 ## 功能
 
@@ -143,8 +143,23 @@ npm run set-default -- --input "D:/Program Files/JunHaiChatExport/dist/chat_某�
 
 - 数据写在 `local/default-archive.json`，已被 git 忽略，也不会进入 `npm run build` 的产物，只由本机的开发 / 预览服务器提供
 - 优先级：在浏览器里手动导入的档案 > 默认档案 > 演示数据。在「设置」里删除导入的档案后，会回到默认档案
-- 用 `--wechat` 设置的默认档案会记住联系人：之后每次用 `npm run dev` / `npm run preview` 打开网站，都会自动从本机微信补上新消息并写回 `local/default-archive.json`（`npm run share` 会随之看到更新）；侧栏的同步按钮可以手动再同步一次。在「导入聊天」里一键提取的档案同样会自动同步
+- 用 `--wechat` 设置的默认档案会记住联系人，之后**自动更新**，见下一节；侧栏的同步按钮可以随时手动同步一次。在「导入聊天」里一键提取的档案（存在浏览器里）在网页打开期间每 30 分钟同步一次
 - 用文件导入的档案不会自动同步：有了新消息，重新导出后再跑一次这条命令即可更新；删除 `local/default-archive.json` 则恢复为演示数据
+
+## 自动更新：不用每天手动同步
+
+从本机微信提取的默认档案会自己保持最新：
+
+- **本机服务开着就会更新**：`npm run dev`、`npm run preview`、`npm run share`（包括 `scripts/share-autostart.ps1` 装的开机自启分享服务）运行时，每 30 分钟在后台子进程里跑一次 `npm run sync`：解密有变化的微信数据库，补上新消息，写回 `local/default-archive.json`。几个服务同时开着也只会有一个真正去同步（刚检查过就跳过），写文件时加锁，页面上保存的称呼、收藏和备注不会被覆盖
+- **打开着的页面会自己刷新**：每 2 分钟（以及切回这个标签页时）看一眼档案有没有更新，有就重新载入并提示「新增 N 条消息」。分享出去的页面也一样，TA 不用刷新
+- **什么都没开的时候**：可以装一个 Windows 计划任务兜底，登录时和之后每小时同步一次（`-Hours 3` 改成 3 小时，`-Uninstall` 移除）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\sync-task.ps1
+```
+
+- 间隔用环境变量 `WECHAT_AUTOSYNC_MINUTES` 调整，设为 `0` 关闭；上次检查和上次有新消息的时间显示在侧栏同步按钮的提示和「设置 → 本地档案」里，每次结果记在 `local/sync.log`
+- 同步只需要之前取到的数据库密钥，微信不必开着；它只读微信的文件，不联网。微信升级后如果换了密钥，在「导入聊天」里重新取一次即可
 
 ## 分享给对方：离线网页快照与 PDF
 
@@ -244,9 +259,15 @@ server/
 ├── wechatExtractor.ts    # Vite 插件：解密/读取微信数据库，提供 /api/wechat 本机接口
 ├── wechatMedia.ts        # 照片：推算图片密钥、解密 .dat、按月列出照片
 ├── wechatVoice.ts        # 语音：从 media_N.db 取出 SILK 并解码成 WAV
-└── defaultArchive.ts     # Vite 插件：提供本机默认档案 /api/default-archive
+├── defaultArchive.ts     # Vite 插件：提供本机默认档案 /api/default-archive（读取、状态、立即同步、保存称呼与收藏）
+├── archiveSync.ts        # 不经浏览器更新默认档案：解密、提取、合并、加锁写回
+└── autoSync.ts           # 在子进程里定时运行同步
 scripts/
-└── snapshot.mjs          # 生成离线网页快照、PDF 报告和本机默认档案
+├── snapshot.mjs          # 生成离线网页快照、PDF 报告和本机默认档案
+├── sync.mjs              # npm run sync：从本机微信更新默认档案（服务的定时同步也跑它）
+├── sync-task.ps1         # 可选：用 Windows 计划任务定时同步
+├── share.mjs             # npm run share：带密钥的只读分享服务，自带定时同步
+└── share-autostart.ps1   # 分享服务开机自启
 ```
 
 ## 数据与隐私

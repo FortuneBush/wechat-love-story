@@ -1,4 +1,4 @@
-import { BookOpen, Check, Database, Download, FolderOpen, HeartHandshake, Ruler, Save, Settings2, ShieldCheck, SpellCheck, Trash2, Upload } from 'lucide-react'
+import { BookOpen, Check, Database, Download, FolderOpen, HeartHandshake, RefreshCw, Ruler, Save, Settings2, ShieldCheck, SpellCheck, Trash2, Upload } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { PageIntro, PanelHeading } from '../components/ui'
 import { DEFAULT_METRICS, gapLabel } from '../lib/analytics'
@@ -45,6 +45,7 @@ export default function SettingsPage({
   firstDate,
   lastDate,
   readOnly,
+  autoSyncNote,
   onSaveProfile,
   onSaveDictionary,
   onChangeMetrics,
@@ -64,6 +65,8 @@ export default function SettingsPage({
   lastDate: string
   /** the demo: names and words can be tried out but aren't kept */
   readOnly?: boolean
+  /** how the open archive keeps up with WeChat, when it does */
+  autoSyncNote?: string
   onSaveProfile: (profile: Profile) => void
   onSaveDictionary: (dictionary: Dictionary) => void
   onChangeMetrics: (metrics: MetricSettings) => void
@@ -212,6 +215,7 @@ export default function SettingsPage({
             <button type="button" className="secondary-button" onClick={onGoImport}><Upload size={15} /> 导入新的聊天</button>
             <button type="button" className="ghost-button" onClick={onExportData} disabled={!messageCount}><Download size={15} /> 导出「{sourceName}」</button>
           </div>
+          {autoSyncNote ? <p className="settings-note"><RefreshCw size={14} /> {autoSyncNote}</p> : null}
           <p className="settings-note"><ShieldCheck size={14} /> 本机默认档案来自 local/default-archive.json，它的称呼、收藏和备注会写回这个文件。删除只影响本机。</p>
         </article>
 

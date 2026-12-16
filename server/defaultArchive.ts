@@ -3,16 +3,23 @@
  * `/api/default-archive`. The file is written by `npm run set-default`, is ignored by git
  * and is never part of a build, so the chat stays on this computer.
  *
- * PUT replaces it: the page does that after pulling new messages from WeChat, so the next
- * visit (and `npm run share`, which re-reads the file) shows them too.
+ *   GET    /api/default-archive          the archive
+ *   GET    /api/default-archive/status   when it was last checked against WeChat and last changed
+ *   POST   /api/default-archive/sync     check WeChat for new messages now
+ *   PATCH  /api/default-archive          save names, bookmarks, notes and words from the page
+ *
+ * While the server runs it also syncs in the background (see autoSync.ts), so the archive —
+ * and `npm run share`, which re-reads the file — keeps up with WeChat on its own.
  */
-import { createReadStream, existsSync } from 'node:fs'
-import { rename, writeFile } from 'node:fs/promises'
+import { createReadStream, existsSync, statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { resolve } from 'node:path'
 import type { Plugin } from 'vite'
+import type { ArchiveExtras, Profile } from '../src/types'
+import { archivePaths, patchArchive, readStatus } from './archiveSync'
+import { autoSyncMinutes, runSyncProcess, startAutoSync, syncRunning } from './autoSync'
 
-const archivePath = resolve(process.cwd(), 'local', 'default-archive.json')
+const root = process.cwd()
+const archivePath = archivePaths(root).archive
 
 function isSameOrigin(req: IncomingMessage) {
   const origin = req.headers.origin
@@ -24,7 +31,7 @@ function isSameOrigin(req: IncomingMessage) {
   }
 }
 
-const MAX_BYTES = 512 * 1024 * 1024
+const MAX_BYTES = 32 * 1024 * 1024
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolveBody, reject) => {
@@ -44,43 +51,54 @@ function readBody(req: IncomingMessage): Promise<string> {
   })
 }
 
-async function replaceArchive(req: IncomingMessage, res: ServerResponse) {
-  // JSON only: a cross-site form can't send that without a preflight this server never answers
-  if (!req.headers['content-type']?.includes('application/json') || !existsSync(archivePath)) {
-    res.statusCode = 400
-    res.end()
-    return
-  }
-  try {
-    const payload = JSON.parse(await readBody(req)) as { version?: unknown; rows?: unknown; profile?: unknown }
-    if (payload.version !== 1 || !Array.isArray(payload.rows) || !payload.rows.length || typeof payload.profile !== 'object') {
-      res.statusCode = 400
-      res.end()
-      return
-    }
-    // write next to it, then swap, so a reader never sees half a file
-    const temp = `${archivePath}.${process.pid}.tmp`
-    await writeFile(temp, JSON.stringify(payload))
-    await rename(temp, archivePath)
-    res.statusCode = 204
-  } catch {
-    res.statusCode = 500
-  }
-  res.end()
+function sendJson(res: ServerResponse, status: number, body: unknown) {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(JSON.stringify(body))
 }
 
-function handle(req: IncomingMessage, res: ServerResponse) {
-  // other websites must not be able to read the chat through the visitor's browser
+function statusBody() {
+  return {
+    ...readStatus(root),
+    /** changes whenever the file is rewritten, by anyone */
+    archiveMtime: existsSync(archivePath) ? statSync(archivePath).mtimeMs : 0,
+    autoMinutes: autoSyncMinutes(),
+    running: syncRunning(),
+  }
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse) {
+  // other websites must not be able to read or change the chat through the visitor's browser
   if (!isSameOrigin(req) || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
     res.statusCode = 403
     res.end()
     return
   }
-  if (req.method === 'PUT') {
-    void replaceArchive(req, res)
-    return
+  const path = new URL(req.url ?? '/', 'http://localhost').pathname
+
+  if (path === '/status' && req.method === 'GET') return sendJson(res, 200, statusBody())
+
+  if (path === '/sync' && req.method === 'POST') {
+    if (!existsSync(archivePath)) return sendJson(res, 404, { error: '还没有默认档案' })
+    const result = await runSyncProcess(root)
+    return sendJson(res, result.status === 'error' ? 500 : 200, { result, status: statusBody() })
   }
-  if (req.method !== 'GET' || !existsSync(archivePath)) {
+
+  if (path === '/' && req.method === 'PATCH') {
+    // JSON only: a cross-site form can't send that without a preflight this server never answers
+    if (!req.headers['content-type']?.includes('application/json')) return sendJson(res, 400, { error: '只接受 JSON' })
+    try {
+      const change = JSON.parse(await readBody(req)) as { profile?: Profile; extras?: ArchiveExtras }
+      if (typeof change !== 'object' || (!change.profile && !change.extras)) return sendJson(res, 400, { error: '没有要保存的内容' })
+      await patchArchive(archivePath, { profile: change.profile, extras: change.extras })
+      return sendJson(res, 200, { ok: true })
+    } catch (error) {
+      return sendJson(res, 500, { error: error instanceof Error ? error.message : '保存失败' })
+    }
+  }
+
+  if (path !== '/' || req.method !== 'GET' || !existsSync(archivePath)) {
     // "nothing set" is the normal case, so answer quietly instead of logging a 404 in the console
     res.statusCode = 204
     res.end()
@@ -93,13 +111,19 @@ function handle(req: IncomingMessage, res: ServerResponse) {
 }
 
 export function defaultArchivePlugin(): Plugin {
+  const middleware = (req: IncomingMessage, res: ServerResponse) => void handle(req, res)
+  const start = (log: (line: string) => void) => {
+    if (existsSync(archivePath)) startAutoSync(root, log)
+  }
   return {
     name: 'local-default-archive',
     configureServer(server) {
-      server.middlewares.use('/api/default-archive', handle)
+      server.middlewares.use('/api/default-archive', middleware)
+      start((line) => server.config.logger.info(line, { timestamp: true }))
     },
     configurePreviewServer(server) {
-      server.middlewares.use('/api/default-archive', handle)
+      server.middlewares.use('/api/default-archive', middleware)
+      start((line) => server.config.logger.info(line, { timestamp: true }))
     },
   }
 }

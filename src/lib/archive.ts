@@ -59,3 +59,21 @@ export function personalMilestones(messages: ChatMessage[], extras: ArchiveExtra
   })
   return milestones
 }
+
+/**
+ * The fresh extraction wins for the time it covers; whatever the current archive has outside
+ * it stays. `added` counts messages newer than anything the archive had before.
+ */
+export function mergeLatest(current: ChatMessage[], fresh: ChatMessage[]) {
+  if (!fresh.length) return { messages: current, added: 0 }
+  const firstFresh = fresh[0].ts
+  const lastFresh = fresh[fresh.length - 1].ts
+  const before = current.filter((message) => message.ts < firstFresh)
+  const after = current.filter((message) => message.ts > lastFresh)
+  const lastKnown = current.length ? current[current.length - 1].ts : Number.NEGATIVE_INFINITY
+  const messages = [...before, ...fresh, ...after].map((message, index) => ({
+    ...message,
+    id: `import-${String(index).padStart(6, '0')}`,
+  }))
+  return { messages, added: fresh.filter((message) => message.ts > lastKnown).length }
+}

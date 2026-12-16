@@ -1,7 +1,7 @@
-import type { ChatMessage, Speaker } from '../types'
+import type { ArchiveExtras, ChatMessage, Profile, Speaker } from '../types'
 import { sortMessages } from './analytics'
 import { applyParticipantRoles, parseChatFile } from './importer'
-import { encodeSnapshotRows, type ArchiveOrigin, type Snapshot, type SnapshotPayload } from './snapshot'
+import type { ArchiveOrigin } from './snapshot'
 import { fetchChat, fetchSessions, fetchStatus, loadSavedDir } from './wechatBridge'
 
 /**
@@ -50,44 +50,44 @@ export async function fetchLatest(origin: ArchiveOrigin): Promise<ChatMessage[]>
   return sortMessages(applyParticipantRoles(parsed.messages, roles))
 }
 
-/**
- * The fresh extraction wins for the time it covers; whatever the current archive has outside
- * it stays. `added` counts messages newer than anything the archive had before.
- */
-export function mergeLatest(current: ChatMessage[], fresh: ChatMessage[]) {
-  if (!fresh.length) return { messages: current, added: 0 }
-  const firstFresh = fresh[0].ts
-  const lastFresh = fresh[fresh.length - 1].ts
-  const before = current.filter((message) => message.ts < firstFresh)
-  const after = current.filter((message) => message.ts > lastFresh)
-  const lastKnown = current.length ? current[current.length - 1].ts : Number.NEGATIVE_INFINITY
-  const messages = [...before, ...fresh, ...after].map((message, index) => ({
-    ...message,
-    id: `import-${String(index).padStart(6, '0')}`,
-  }))
-  return { messages, added: fresh.filter((message) => message.ts > lastKnown).length }
+export { mergeLatest } from './archive'
+
+/** Saves names, bookmarks, notes and words of the default archive; the messages stay as they are. */
+export async function patchDefaultArchive(change: { profile?: Profile; extras?: ArchiveExtras }) {
+  const response = await fetch('/api/default-archive', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  })
+  if (!response.ok) throw new Error(`默认档案保存失败（${response.status}）`)
 }
 
-/**
- * Writes the default archive back to local/default-archive.json (dev / preview server only):
- * after a sync, and when its names, bookmarks, notes or words change.
- */
-export async function saveDefaultArchive(archive: Snapshot, messages: ChatMessage[]) {
-  const payload: SnapshotPayload = {
-    version: 1,
-    sourceName: archive.sourceName,
-    generatedAt: archive.generatedAt,
-    syncedAt: archive.syncedAt,
-    profile: archive.profile,
-    defaultRange: archive.defaultRange,
-    origin: archive.origin,
-    extras: archive.extras,
-    rows: encodeSnapshotRows(messages),
+export interface DefaultSyncStatus {
+  checkedAt?: string
+  updatedAt?: string
+  result?: { status: 'updated' | 'unchanged' | 'skipped' | 'error'; added: number; total: number; message: string }
+  /** changes whenever the archive file is rewritten */
+  archiveMtime: number
+  /** minutes between background syncs, 0 = off */
+  autoMinutes: number
+  running: boolean
+}
+
+/** When the default archive was last checked against WeChat; null where no local server answers. */
+export async function fetchDefaultStatus(): Promise<DefaultSyncStatus | null> {
+  try {
+    const response = await fetch('/api/default-archive/status', { cache: 'no-store' })
+    if (!response.ok || !response.headers.get('content-type')?.includes('json')) return null
+    return (await response.json()) as DefaultSyncStatus
+  } catch {
+    return null
   }
-  const response = await fetch('/api/default-archive', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  })
-  if (!response.ok) throw new Error(`默认档案写回失败（${response.status}）`)
+}
+
+/** Asks the local server to check WeChat for new messages now (it runs scripts/sync.mjs). */
+export async function syncDefaultOnServer() {
+  const response = await fetch('/api/default-archive/sync', { method: 'POST' })
+  const body = (await response.json()) as { result?: DefaultSyncStatus['result']; status?: DefaultSyncStatus; error?: string }
+  if (!body.result) throw new Error(body.error ?? `同步失败（${response.status}）`)
+  return { result: body.result, status: body.status ?? null }
 }

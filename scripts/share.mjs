@@ -10,8 +10,12 @@
  * The public address comes from SHARE_TUNNEL: a Cloudflare named tunnel (stable address on
  * your own domain), or a free SSH tunnel (pinggy / localhost.run, no install needed).
  * Stop with Ctrl+C: the link stops working at once.
+ *
+ * While it runs it also brings the archive up to date with this computer's WeChat every 30
+ * minutes (scripts/sync.mjs in a child process; WECHAT_AUTOSYNC_MINUTES, 0 turns it off), so
+ * the person you share with always sees the latest chat without you doing anything.
  */
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -129,6 +133,11 @@ const server = createServer((req, res) => {
     }
     return sendFile(req, res, archivePath)
   }
+  // lets an open page notice that the archive was updated and reload it
+  if (url.pathname === '/api/default-archive/status' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    return res.end(JSON.stringify({ ...readSyncStatus(), archiveMtime: statSync(archivePath).mtimeMs, autoMinutes: autoSyncMinutes, running: syncing }))
+  }
   // the WeChat extractor is never available here
   if (url.pathname.startsWith('/api/')) {
     res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -205,5 +214,42 @@ function stop() {
   server.close()
   process.exit(0)
 }
+/* ------------------------------- auto sync ------------------------------ */
+
+const autoSyncMinutes = Math.max(0, Number(process.env.WECHAT_AUTOSYNC_MINUTES ?? 30) || 0)
+const statusPath = resolve(root, 'local', 'sync-status.json')
+let syncing = false
+
+function readSyncStatus() {
+  try {
+    return JSON.parse(readFileSync(statusPath, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+function autoSync() {
+  if (syncing) return
+  // the dev server or a scheduled task may have synced a moment ago
+  const last = Date.parse(readSyncStatus().checkedAt ?? '')
+  if (last && Date.now() - last < autoSyncMinutes * 60_000 * 0.8) return
+  syncing = true
+  execFile(process.execPath, [join(root, 'scripts', 'sync.mjs'), '--json'], { cwd: root, windowsHide: true, timeout: 10 * 60 * 1000 }, (error, stdout) => {
+    syncing = false
+    try {
+      const result = JSON.parse(String(stdout).trim().split('\n').pop())
+      if (result.status === 'updated' || result.status === 'error') console.log(`[${new Date().toLocaleString('zh-CN')}] 自动同步：${result.message}`)
+    } catch {
+      console.log(`[${new Date().toLocaleString('zh-CN')}] 自动同步失败：${error?.message ?? '没有返回结果'}`)
+    }
+  })
+}
+
+if (autoSyncMinutes) {
+  setTimeout(autoSync, 20_000)
+  setInterval(autoSync, autoSyncMinutes * 60_000)
+  console.log(`每 ${autoSyncMinutes} 分钟自动从本机微信同步一次（WECHAT_AUTOSYNC_MINUTES=0 可关闭）`)
+}
+
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)

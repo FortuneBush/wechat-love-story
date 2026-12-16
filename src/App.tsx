@@ -71,7 +71,7 @@ import {
   type ArchiveMeta,
 } from './lib/storage'
 import { loadDefaultArchive, snapshot, type ArchiveOrigin, type Snapshot } from './lib/snapshot'
-import { canSyncWeChat, fetchLatest, mergeLatest, resolveOrigin, saveDefaultArchive } from './lib/sync'
+import { canSyncWeChat, fetchDefaultStatus, fetchLatest, mergeLatest, patchDefaultArchive, resolveOrigin, syncDefaultOnServer, type DefaultSyncStatus } from './lib/sync'
 import { voiceUrl } from './lib/wechatBridge'
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
@@ -296,8 +296,10 @@ function App() {
       // the default archive is one file; write it once typing has settled
       window.clearTimeout(defaultSaveTimer.current)
       defaultSaveTimer.current = window.setTimeout(() => {
+        defaultSaveTimer.current = 0
         const archive = defaultArchive.current
-        if (archive) void saveDefaultArchive(archive, archive.messages).catch(() => showToast('没能写回默认档案，修改只在这次打开时有效'))
+        // only the names and the people's own additions: the messages are the server's to update
+        if (archive) void patchDefaultArchive({ profile: archive.profile, extras: archive.extras }).catch(() => showToast('没能写回默认档案，修改只在这次打开时有效'))
       }, 800)
       return
     }
@@ -313,6 +315,25 @@ function App() {
   const messagesRef = useRef(messages)
   messagesRef.current = messages
 
+  /** What the background sync last did for the default archive (null where no local server answers). */
+  const [autoStatus, setAutoStatus] = useState<DefaultSyncStatus | null>(null)
+  const knownMtime = useRef(0)
+  const activeIdRef = useRef(activeId)
+  activeIdRef.current = activeId
+
+  /** Loads the default archive file again after a sync wrote to it; names and words stay as they are here. */
+  const reloadDefault = useCallback(async () => {
+    const archive = await loadDefaultArchive()
+    if (!archive) return null
+    const previous = defaultArchive.current
+    defaultArchive.current = { ...archive, profile: previous?.profile ?? archive.profile, extras: previous?.extras ?? archive.extras }
+    if (activeIdRef.current === 'default') {
+      setMessages(archive.messages)
+      setSyncedAt(archive.syncedAt ?? '')
+    }
+    return archive
+  }, [])
+
   /** Pulls the chat again from this computer's WeChat and saves what's new where the archive lives. */
   const runSync = useCallback(async (target: ArchiveOrigin, quiet: boolean) => {
     const before = messagesRef.current
@@ -320,17 +341,25 @@ function App() {
     const meta = archives.find((item) => item.id === activeId)
     setSyncing(true)
     try {
+      // the default archive is a file: the local server updates it (the same job its timer runs)
+      if (intoDefault) {
+        const { result, status } = await syncDefaultOnServer()
+        if (status) {
+          setAutoStatus(status)
+          knownMtime.current = status.archiveMtime
+        }
+        if (result.status === 'updated') await reloadDefault()
+        if (result.status === 'updated' && result.added > 0) showToast(`已从微信同步 ${formatNumber(result.added)} 条新消息`)
+        else if (!quiet) showToast(result.status === 'unchanged' ? '已经是最新的聊天记录' : result.message)
+        return
+      }
       const fresh = await fetchLatest(target)
       // the user switched to another archive while WeChat was being read
       if (messagesRef.current !== before) return
       const { messages: merged, added } = mergeLatest(before, fresh)
       const changed = added > 0 || merged.length !== before.length
       const now = new Date().toISOString()
-      if (intoDefault && defaultArchive.current) {
-        const hadOrigin = Boolean(defaultArchive.current.origin)
-        defaultArchive.current = { ...defaultArchive.current, messages: merged, origin: target, syncedAt: now }
-        if (changed || !hadOrigin) await saveDefaultArchive(defaultArchive.current, merged)
-      } else if (meta && (changed || !meta.origin)) {
+      if (meta && (changed || !meta.origin)) {
         const next = { ...meta, savedAt: now, origin: target, ...archiveSpan(merged) }
         await saveArchive(next, merged)
         setArchives((current) => current.map((item) => (item.id === next.id ? next : item)))
@@ -345,7 +374,7 @@ function App() {
     } finally {
       setSyncing(false)
     }
-  }, [activeId, archives, isDefault, showToast])
+  }, [activeId, archives, isDefault, reloadDefault, showToast])
 
   // Find out whether this archive came from this computer's WeChat; if so, bring it up to date once.
   const autoSynced = useRef(new Set<string>())
@@ -366,10 +395,59 @@ function App() {
       const key = `${activeId}:${target.username}`
       if (autoSynced.current.has(key)) return
       autoSynced.current.add(key)
+      if (isDefault) {
+        // the server syncs on its own; only ask now if it hasn't checked in a while
+        const status = await fetchDefaultStatus()
+        if (status?.checkedAt && Date.now() - Date.parse(status.checkedAt) < 10 * 60_000) return
+      }
       void runSyncRef.current(target, true)
     })()
     return () => { cancelled = true }
   }, [booting, isDemo, isDefault, activeId, sourceName])
+
+  // Keep an open page current: the default archive is updated in the background by the local
+  // (or share) server, so look for a newer file every few minutes and when the tab comes back.
+  useEffect(() => {
+    if (snapshot || booting || activeId !== 'default') return
+    let cancelled = false
+    const check = async () => {
+      if (document.visibilityState === 'hidden') return
+      const status = await fetchDefaultStatus()
+      if (cancelled || !status) return
+      setAutoStatus(status)
+      if (!knownMtime.current) {
+        knownMtime.current = status.archiveMtime
+        return
+      }
+      // changed on disk, and not by a save of ours still waiting to be written
+      if (status.archiveMtime !== knownMtime.current && !defaultSaveTimer.current) {
+        knownMtime.current = status.archiveMtime
+        const before = messagesRef.current.length
+        const archive = await reloadDefault()
+        const added = archive ? archive.messages.length - before : 0
+        if (added > 0) showToast(`聊天记录已自动更新：新增 ${formatNumber(added)} 条消息`)
+      }
+    }
+    void check()
+    const timer = window.setInterval(() => void check(), 2 * 60_000)
+    const onVisible = () => { if (document.visibilityState === 'visible') void check() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [booting, activeId, reloadDefault, showToast])
+
+  // Archives imported in this browser have no server keeping them current: sync them from the
+  // page every half hour while it is open and visible.
+  useEffect(() => {
+    if (!syncTarget || isDefault) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void runSyncRef.current(syncTarget, true)
+    }, 30 * 60_000)
+    return () => window.clearInterval(timer)
+  }, [syncTarget, isDefault])
   useEffect(() => {
     setShareOpen(false)
     setSwitcherOpen(false)
@@ -691,6 +769,14 @@ function App() {
     </>
   )
 
+  const autoSyncNote = isDefault && autoStatus
+    ? autoStatus.autoMinutes
+      ? `自动更新已开启：本机服务（npm run dev / preview / share）运行时，每 ${autoStatus.autoMinutes} 分钟从微信同步一次，打开的页面会自动刷新。${autoStatus.checkedAt ? `上次检查 ${formatSyncTime(autoStatus.checkedAt)}` : ''}${autoStatus.updatedAt ? `，上次有新消息 ${formatSyncTime(autoStatus.updatedAt)}` : ''}${autoStatus.result?.status === 'error' || autoStatus.result?.status === 'skipped' ? `。最近一次：${autoStatus.result.message}` : ''}`
+      : '自动更新已关闭（WECHAT_AUTOSYNC_MINUTES=0）；可以点侧栏的同步按钮手动更新。'
+    : syncTarget
+      ? '这份档案在网页打开期间每 30 分钟自动从微信同步一次。'
+      : undefined
+
   const archiveEntries = useMemo<ArchiveEntry[]>(() => {
     const entries: ArchiveEntry[] = archives.map((meta) => ({
       id: meta.id,
@@ -774,6 +860,7 @@ function App() {
             archives={archiveEntries}
             activeId={activeId}
             readOnly={isDemo}
+            autoSyncNote={autoSyncNote}
             sourceName={sourceName}
             messageCount={messages.length}
             firstDate={messages[0]?.date ?? ''}
@@ -976,7 +1063,12 @@ function App() {
                 onClick={() => void runSync(syncTarget, false)}
                 disabled={syncing}
                 aria-label="从本机微信同步最新消息"
-                title={syncing ? '正在从本机微信读取最新消息…' : `从本机微信同步最新消息${syncedAt ? `\n上次同步：${formatSyncTime(syncedAt)}` : ''}`}
+                title={syncing ? '正在从本机微信读取最新消息…' : [
+                  '从本机微信同步最新消息',
+                  isDefault && autoStatus?.autoMinutes ? `已开启自动同步：每 ${autoStatus.autoMinutes} 分钟检查一次` : '',
+                  isDefault && autoStatus?.checkedAt ? `上次检查：${formatSyncTime(autoStatus.checkedAt)}` : '',
+                  syncedAt ? `上次有新消息：${formatSyncTime(syncedAt)}` : '',
+                ].filter(Boolean).join('\n')}
               >
                 <RefreshCw size={14} aria-hidden="true" />
               </button>

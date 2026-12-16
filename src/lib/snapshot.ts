@@ -1,4 +1,5 @@
-import type { ArchiveExtras, ChatMessage, MessageType, MetricSettings, Profile } from '../types'
+import type { ArchiveExtras, ChatMessage, MetricSettings, Profile } from '../types'
+import { decodeSnapshotRows, type ArchiveOrigin, type SnapshotPayload } from './rows'
 import type { RangeWindow } from './analytics'
 
 /**
@@ -9,35 +10,7 @@ import type { RangeWindow } from './analytics'
  * Opening that file (even from file://) runs the app read-only on the embedded data.
  */
 
-export const SNAPSHOT_TYPES: MessageType[] = ['text', 'sticker', 'image', 'voice', 'video', 'call', 'link', 'system']
-
-/** Compact row: [ts, date, time, speaker (0 = me, 1 = partner), type index, content] */
-export type SnapshotRow = [number, string, string, 0 | 1, number, string]
-
-/** Where an archive came from, so it can be brought up to date later. */
-export interface ArchiveOrigin {
-  kind: 'wechat'
-  /** the partner's wxid */
-  username: string
-  name: string
-}
-
-export interface SnapshotPayload {
-  version: 1
-  sourceName: string
-  generatedAt: string
-  /** last time new messages were pulled in from WeChat */
-  syncedAt?: string
-  profile: Profile
-  defaultRange?: RangeWindow
-  /** only in the local default archive; never written into shareable snapshots */
-  origin?: ArchiveOrigin
-  /** bookmarks, day notes and the pair's own words */
-  extras?: ArchiveExtras
-  /** how the numbers were counted when the snapshot was made */
-  metrics?: MetricSettings
-  rows: SnapshotRow[]
-}
+export { SNAPSHOT_TYPES, encodeSnapshotRows, decodeSnapshotRows, type ArchiveOrigin, type SnapshotPayload, type SnapshotRow } from './rows'
 
 export interface Snapshot {
   sourceName: string
@@ -51,17 +24,6 @@ export interface Snapshot {
   messages: ChatMessage[]
 }
 
-export function encodeSnapshotRows(messages: ChatMessage[]): SnapshotRow[] {
-  return messages.map((message) => [
-    message.ts,
-    message.date,
-    message.time,
-    message.speaker === 'me' ? 0 : 1,
-    Math.max(0, SNAPSHOT_TYPES.indexOf(message.type)),
-    message.content,
-  ])
-}
-
 function decode(payload: SnapshotPayload): Snapshot {
   return {
     sourceName: payload.sourceName,
@@ -72,15 +34,7 @@ function decode(payload: SnapshotPayload): Snapshot {
     origin: payload.origin,
     extras: payload.extras,
     metrics: payload.metrics,
-    messages: payload.rows.map(([ts, date, time, speaker, type, content], index) => ({
-      id: `s-${index}`,
-      ts,
-      date,
-      time,
-      speaker: speaker === 0 ? 'me' : 'partner',
-      type: SNAPSHOT_TYPES[type] ?? 'text',
-      content,
-    })),
+    messages: decodeSnapshotRows(payload.rows),
   }
 }
 
