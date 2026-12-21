@@ -3445,3 +3445,76 @@ button.reply-median {
   size: A4;
   margin: 0;
 }
+
+/* 一起看的内容 */
+.shares-note {
+  margin: 0 0 18px;
+}
+
+.share-kind-icon {
+  vertical-align: -2px;
+}
+
+.shares-cloud {
+  min-height: 0;
+}
+
+.share-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.share-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.share-row:hover {
+  background: #f6f8f4;
+  border-color: var(--line-soft);
+}
+
+.share-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: #f4f6f2;
+  border-radius: 8px;
+}
+
+.share-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.share-text strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-text small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.share-go {
+  flex: 0 0 auto;
+  color: var(--muted);
+}

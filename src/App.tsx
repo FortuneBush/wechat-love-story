@@ -18,6 +18,7 @@ import {
   MessagesSquare,
   RefreshCw,
   Settings2,
+  Share2,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -80,6 +81,7 @@ import LanguagePage from './pages/LanguagePage'
 import MediaPage from './pages/MediaPage'
 import MomentsPage from './pages/MomentsPage'
 import PhotosPage from './pages/PhotosPage'
+import SharesPage from './pages/SharesPage'
 import PrintReport from './pages/PrintReport'
 import YearbookPage from './pages/YearbookPage'
 import RhythmPage from './pages/RhythmPage'
@@ -88,7 +90,7 @@ import TrendsPage from './pages/TrendsPage'
 import SettingsPage, { type ArchiveEntry } from './pages/SettingsPage'
 import type { ArchiveExtras, ChatImportResult, ChatMessage, Dictionary, LanguageAnalytics, MetricSettings, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'photos' | 'moments' | 'replay' | 'import' | 'settings' | 'print' | 'yearbook'
+export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'shares' | 'photos' | 'moments' | 'replay' | 'import' | 'settings' | 'print' | 'yearbook'
 
 const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
@@ -97,6 +99,7 @@ const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 
   { id: 'rhythm', label: '互动节奏', icon: Activity, group: 'analysis' },
   { id: 'language', label: '语言线索', icon: MessageSquareQuote, group: 'analysis' },
   { id: 'media', label: '声音与画面', icon: AudioLines, group: 'analysis' },
+  { id: 'shares', label: '一起看的内容', icon: Share2, group: 'analysis' },
   { id: 'photos', label: '照片墙', icon: Images, group: 'analysis' },
   { id: 'moments', label: '关键时刻', icon: Sparkles, group: 'analysis' },
   { id: 'replay', label: '聊天回放', icon: MessagesSquare, group: 'analysis' },
@@ -116,6 +119,7 @@ const viewTitles: Record<AppView, string> = {
   rhythm: '互动节奏',
   language: '语言线索',
   media: '声音与画面',
+  shares: '一起看的内容',
   photos: '照片墙',
   moments: '关键时刻',
   replay: '聊天回放',
@@ -356,8 +360,8 @@ function App() {
       const fresh = await fetchLatest(target)
       // the user switched to another archive while WeChat was being read
       if (messagesRef.current !== before) return
-      const { messages: merged, added } = mergeLatest(before, fresh)
-      const changed = added > 0 || merged.length !== before.length
+      const { messages: merged, added, rewritten } = mergeLatest(before, fresh)
+      const changed = added > 0 || merged.length !== before.length || rewritten
       const now = new Date().toISOString()
       if (meta && (changed || !meta.origin)) {
         const next = { ...meta, savedAt: now, origin: target, ...archiveSpan(merged) }
@@ -836,6 +840,8 @@ function App() {
         ) : <LanguageSkeleton count={filtered.length} />
       case 'media':
         return media ? <MediaPage media={media} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} /> : null
+      case 'shares':
+        return <SharesPage messages={filtered} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} onSearch={(query) => openReplay({ query })} />
       case 'photos':
         return <PhotosPage origin={syncTarget} profile={viewProfile} onOpenReplay={openReplay} />
       case 'moments':

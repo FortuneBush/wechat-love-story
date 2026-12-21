@@ -148,8 +148,8 @@ export async function syncDefaultArchive(root = process.cwd()): Promise<SyncResu
     const current = readArchive(paths.archive)
     if (!current) return result('skipped', '默认档案不见了')
     const before = decodeSnapshotRows(current.rows)
-    const { messages, added } = mergeLatest(before, fresh)
-    const changed = added > 0 || messages.length !== before.length
+    const { messages, added, rewritten } = mergeLatest(before, fresh)
+    const changed = added > 0 || messages.length !== before.length || rewritten
     if (changed || !current.origin) {
       writeArchive(paths.archive, {
         ...current,

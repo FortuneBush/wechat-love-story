@@ -253,6 +253,44 @@ const APP_LABELS: Record<number, string> = {
   2001: '红包',
 }
 
+/** Where a shared link comes from, for the "一起看的内容" page; the host when no app name is given. */
+const SITES: Array<[RegExp, string]> = [
+  [/(^|\.)bilibili\.com$|(^|\.)b23\.tv$/, '哔哩哔哩'],
+  [/(^|\.)xiaohongshu\.com$|(^|\.)xhslink\.com$/, '小红书'],
+  [/(^|\.)douyin\.com$|(^|\.)iesdouyin\.com$/, '抖音'],
+  [/(^|\.)zhihu\.com$/, '知乎'],
+  [/(^|\.)weibo\.(com|cn)$/, '微博'],
+  [/(^|\.)kuaishou\.com$/, '快手'],
+  [/(^|\.)music\.163\.com$/, '网易云音乐'],
+  [/(^|\.)y\.qq\.com$/, 'QQ音乐'],
+  [/(^|\.)taobao\.com$|(^|\.)tb\.cn$/, '淘宝'],
+  [/(^|\.)jd\.com$/, '京东'],
+  [/(^|\.)dianping\.com$/, '大众点评'],
+  [/(^|\.)meituan\.com$/, '美团'],
+]
+
+function siteOf(url: string) {
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    return SITES.find(([pattern]) => pattern.test(host))?.[1] ?? host.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+/**
+ * Shared videos, articles and links keep where they came from at the end, as `（@来源）`:
+ * `[视频号] 说明（@作者）`, `[公众号] 标题（@公众号名）`, `[链接] 标题（@哔哩哔哩）`.
+ * src/lib/shares.ts reads it back.
+ */
+function withSource(label: string, title: string, source: string) {
+  const text = oneLine(title)
+  const from = oneLine(source)
+  return `[${label}]${text ? ` ${text}` : ''}${from ? `（@${from}）` : ''}`
+}
+
 /** Turns one raw row into the importer's shape, or null for system notices. */
 function describe(localType: bigint, raw: string): { type: TypeCode; content: string } | null {
   const base = Number(localType & 0xffffffffn)
@@ -295,6 +333,17 @@ function describe(localType: bigint, raw: string): { type: TypeCode; content: st
       if (subType === 8) return { type: '47', content: '[表情]' }
       const label = APP_LABELS[subType] ?? '链接'
       const usable = title && !title.includes('当前微信版本不支持') ? title : ''
+      if (subType === 51) {
+        // a 视频号 video: its own caption and author live in <finderFeed>
+        const feed = xmlTag(raw, 'finderFeed')
+        return { type: '49', content: withSource('视频号', xmlTag(feed, 'desc') || usable, xmlTag(feed, 'nickname')) }
+      }
+      if (subType === 5) {
+        const url = xmlTag(raw, 'url')
+        const account = xmlTag(raw, 'sourcedisplayname')
+        if (account || /mp\.weixin\.qq\.com/.test(url)) return { type: '49', content: withSource('公众号', usable, account) }
+        return { type: '49', content: withSource('链接', usable, xmlTag(raw, 'appname') || siteOf(url)) }
+      }
       return { type: '49', content: usable ? `[${label}] ${usable}` : `[${label}]` }
     }
     case 10000:

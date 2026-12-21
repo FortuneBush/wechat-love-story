@@ -65,7 +65,7 @@ export function personalMilestones(messages: ChatMessage[], extras: ArchiveExtra
  * it stays. `added` counts messages newer than anything the archive had before.
  */
 export function mergeLatest(current: ChatMessage[], fresh: ChatMessage[]) {
-  if (!fresh.length) return { messages: current, added: 0 }
+  if (!fresh.length) return { messages: current, added: 0, rewritten: false }
   const firstFresh = fresh[0].ts
   const lastFresh = fresh[fresh.length - 1].ts
   const before = current.filter((message) => message.ts < firstFresh)
@@ -75,5 +75,7 @@ export function mergeLatest(current: ChatMessage[], fresh: ChatMessage[]) {
     ...message,
     id: `import-${String(index).padStart(6, '0')}`,
   }))
-  return { messages, added: fresh.filter((message) => message.ts > lastKnown).length }
+  // a newer extractor may describe the same messages differently (e.g. the source of a share)
+  const rewritten = messages.length === current.length && messages.some((message, index) => message.content !== current[index].content || message.type !== current[index].type)
+  return { messages, added: fresh.filter((message) => message.ts > lastKnown).length, rewritten }
 }
