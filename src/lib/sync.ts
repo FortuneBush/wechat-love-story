@@ -68,6 +68,8 @@ export interface DefaultSyncStatus {
   result?: { status: 'updated' | 'unchanged' | 'skipped' | 'error'; added: number; total: number; message: string }
   /** changes whenever the archive file is rewritten */
   archiveMtime: number
+  /** the share server: visitors can look but not change anything */
+  readOnly?: boolean
   /** minutes between background syncs, 0 = off */
   autoMinutes: number
   running: boolean

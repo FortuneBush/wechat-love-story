@@ -18,7 +18,7 @@ const ACTIVE_KEY = 'vca.activeArchive'
 const METRICS_KEY = 'vca.metrics'
 const PERSPECTIVE_KEY = 'vca.perspective'
 
-export const emptyExtras = (): ArchiveExtras => ({ bookmarks: [], notes: {}, dictionary: { phrases: [], firsts: [], stopwords: [] } })
+export const emptyExtras = (): ArchiveExtras => ({ bookmarks: [], notes: {}, dictionary: { phrases: [], firsts: [], stopwords: [] }, wishes: [], dismissedWishes: [] })
 
 /** Fills in fields older archives and snapshots don't have. */
 export function normalizeExtras(extras?: Partial<ArchiveExtras> | null): ArchiveExtras {
@@ -31,6 +31,8 @@ export function normalizeExtras(extras?: Partial<ArchiveExtras> | null): Archive
       firsts: extras?.dictionary?.firsts ?? [],
       stopwords: extras?.dictionary?.stopwords ?? [],
     },
+    wishes: Array.isArray(extras?.wishes) ? extras.wishes : base.wishes,
+    dismissedWishes: Array.isArray(extras?.dismissedWishes) ? extras.dismissedWishes : base.dismissedWishes,
   }
 }
 

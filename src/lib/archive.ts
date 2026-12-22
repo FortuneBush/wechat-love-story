@@ -52,6 +52,11 @@ export function personalMilestones(messages: ChatMessage[], extras: ArchiveExtra
       })
     })
   }
+  extras.wishes?.forEach((wish) => {
+    if (!wish.doneOn) return
+    const first = messages.find((message) => message.date === wish.doneOn)
+    milestones.push({ id: `wish-${wish.id}`, kind: 'wish', date: wish.doneOn, title: `愿望实现了：${wish.text}`, detail: `从愿望清单里划掉的一条`, messageId: first?.id })
+  })
   Object.entries(extras.notes).forEach(([date, note]) => {
     if (!note.trim()) return
     const first = messages.find((message) => message.date === date)

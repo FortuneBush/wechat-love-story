@@ -136,7 +136,7 @@ const server = createServer((req, res) => {
   // lets an open page notice that the archive was updated and reload it
   if (url.pathname === '/api/default-archive/status' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-    return res.end(JSON.stringify({ ...readSyncStatus(), archiveMtime: statSync(archivePath).mtimeMs, autoMinutes: autoSyncMinutes, running: syncing }))
+    return res.end(JSON.stringify({ ...readSyncStatus(), archiveMtime: statSync(archivePath).mtimeMs, autoMinutes: autoSyncMinutes, running: syncing, readOnly: true }))
   }
   // the WeChat extractor is never available here
   if (url.pathname.startsWith('/api/')) {

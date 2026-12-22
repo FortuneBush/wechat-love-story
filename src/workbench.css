@@ -3518,3 +3518,183 @@ button.reply-median {
   flex: 0 0 auto;
   color: var(--muted);
 }
+
+/* 愿望清单 */
+.wish-panel {
+  margin-bottom: 18px;
+}
+
+.wish-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.wish-add input,
+.wish-add select {
+  min-height: 38px;
+  padding: 0 11px;
+  color: var(--ink);
+  background: #f8f9f6;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.wish-add input {
+  flex: 1 1 220px;
+}
+
+.wish-filter {
+  margin-top: 14px;
+}
+
+.wish-list {
+  display: grid;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wish-subtitle {
+  margin: 22px 0 0;
+  color: var(--muted-strong);
+  font-size: 13px;
+}
+
+.wish-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.wish-row.suggestion {
+  align-items: center;
+}
+
+.wish-check {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  padding: 0;
+  color: #fff;
+  background: transparent;
+  border: 2px solid #b9cbc2;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.wish-check:hover:not(:disabled) {
+  border-color: var(--teal);
+}
+
+.wish-check:disabled {
+  cursor: default;
+}
+
+.wish-row.done .wish-check {
+  background: var(--teal);
+  border-color: var(--teal);
+}
+
+.wish-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.wish-main strong,
+.wish-text {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 680;
+}
+
+.wish-text {
+  width: 100%;
+  margin: -3px -6px;
+  padding: 2px 5px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-family: inherit;
+}
+
+.wish-text:hover {
+  border-color: var(--line);
+}
+
+.wish-text:focus {
+  background: var(--surface-strong);
+  border-color: #a9c9bd;
+  outline: 0;
+}
+
+.wish-row.done .wish-text,
+.wish-row.done strong {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.wish-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.wish-meta select,
+.wish-meta input {
+  padding: 1px 2px;
+  color: var(--muted-strong);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dashed var(--line);
+  font: inherit;
+}
+
+.wish-quote {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wish-quote svg {
+  vertical-align: -2px;
+}
+
+.wish-quote:hover {
+  color: var(--teal);
+  text-decoration: underline;
+}
+
+.wish-more {
+  margin-top: 12px;
+}
+
+@media (max-width: 680px) {
+  .wish-row.suggestion {
+    flex-wrap: wrap;
+  }
+
+  .wish-row.suggestion .wish-main {
+    flex-basis: 100%;
+  }
+}

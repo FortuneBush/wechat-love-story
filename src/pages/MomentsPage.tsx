@@ -40,6 +40,7 @@ const kindMeta: Record<MilestoneKind, { icon: LucideIcon; tone: 'mint' | 'coral'
   call: { icon: PhoneCall, tone: 'gold', label: '通话' },
   bookmark: { icon: Bookmark, tone: 'coral', label: '收藏' },
   note: { icon: NotebookPen, tone: 'mint', label: '备注' },
+  wish: { icon: Sparkles, tone: 'gold', label: '愿望' },
 }
 
 function nextAnniversaries(profile: Profile, today: string) {

@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowLeft, ArrowUpToLine, Bookmark, CalendarSearch, LoaderCircle, MessagesSquare, NotebookPen, Pause, Play, Search, Shuffle, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowUpToLine, Bookmark, CalendarSearch, ListPlus, LoaderCircle, MessagesSquare, NotebookPen, Pause, Play, Search, Shuffle, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EmptyState, PageIntro, Segmented } from '../components/ui'
 import { messageKey } from '../lib/archive'
@@ -81,6 +81,7 @@ export default function ReplayPage({
   readOnly,
   onToggleBookmark,
   onSaveNote,
+  onAddWish,
   voiceSource,
 }: {
   messages: ChatMessage[]
@@ -94,6 +95,8 @@ export default function ReplayPage({
   readOnly?: boolean
   onToggleBookmark?: (message: ChatMessage) => void
   onSaveNote?: (date: string, text: string) => void
+  /** puts a text message on the wish list */
+  onAddWish?: (message: ChatMessage) => void
   /** where a voice message can be played from; absent when the chat isn't on this computer */
   voiceSource?: (message: ChatMessage) => string
 }) {
@@ -386,6 +389,11 @@ export default function ReplayPage({
                               </button>
                             )
                           })()}
+                          {!readOnly && onAddWish && message.type === 'text' ? (
+                            <button type="button" className="chat-bookmark" aria-label="加入愿望清单" title="加入愿望清单" onClick={() => onAddWish(message)}>
+                              <ListPlus size={14} />
+                            </button>
+                          ) : null}
                         </div>
                       </div>
                     </Fragment>

@@ -46,6 +46,21 @@ export interface Dictionary {
   stopwords: string[]
 }
 
+export type WishCategory = 'place' | 'food' | 'watch' | 'buy' | 'do'
+
+/** Something the two of you want to do together. */
+export interface Wish {
+  id: string
+  text: string
+  category: WishCategory
+  /** ISO time it was put on the list */
+  createdAt: string
+  /** YYYY-MM-DD it came true */
+  doneOn?: string
+  /** the message it came from (see messageKey) */
+  messageKey?: string
+}
+
 /** What the people add to an archive themselves; travels with it into snapshots. */
 export interface ArchiveExtras {
   /** message keys (see messageKey) */
@@ -53,6 +68,9 @@ export interface ArchiveExtras {
   /** YYYY-MM-DD → a note about that day */
   notes: Record<string, string>
   dictionary: Dictionary
+  wishes: Wish[]
+  /** keys of messages that were suggested as wishes and turned down */
+  dismissedWishes: string[]
 }
 
 /** How some numbers are counted; a preference of this browser. */
@@ -166,6 +184,7 @@ export type MilestoneKind =
   | 'call'
   | 'bookmark'
   | 'note'
+  | 'wish'
 
 export interface Milestone {
   id: string

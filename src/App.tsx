@@ -6,6 +6,7 @@ import {
   AudioLines,
   Clapperboard,
   LineChart,
+  ListChecks,
   CalendarDays,
   ChevronDown,
   Download,
@@ -52,6 +53,7 @@ import { applyParticipantRoles, parseChatFile } from './lib/importer'
 import { buildInsights } from './lib/insights'
 import { buildMedia } from './lib/media'
 import { buildTrends } from './lib/trends'
+import { wishFromMessage } from './lib/wishes'
 import { archiveSpan, messageKey, personalMilestones, swapProfile, swapSpeakers } from './lib/archive'
 import { buildFestivalTable, buildOnThisDay } from './lib/calendar'
 import {
@@ -83,6 +85,7 @@ import MomentsPage from './pages/MomentsPage'
 import PhotosPage from './pages/PhotosPage'
 import SharesPage from './pages/SharesPage'
 import PrintReport from './pages/PrintReport'
+import WishesPage from './pages/WishesPage'
 import YearbookPage from './pages/YearbookPage'
 import RhythmPage from './pages/RhythmPage'
 import StoryPage from './pages/StoryPage'
@@ -90,7 +93,7 @@ import TrendsPage from './pages/TrendsPage'
 import SettingsPage, { type ArchiveEntry } from './pages/SettingsPage'
 import type { ArchiveExtras, ChatImportResult, ChatMessage, Dictionary, LanguageAnalytics, MetricSettings, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'shares' | 'photos' | 'moments' | 'replay' | 'import' | 'settings' | 'print' | 'yearbook'
+export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'shares' | 'photos' | 'moments' | 'wishes' | 'replay' | 'import' | 'settings' | 'print' | 'yearbook'
 
 const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
@@ -102,6 +105,7 @@ const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 
   { id: 'shares', label: '一起看的内容', icon: Share2, group: 'analysis' },
   { id: 'photos', label: '照片墙', icon: Images, group: 'analysis' },
   { id: 'moments', label: '关键时刻', icon: Sparkles, group: 'analysis' },
+  { id: 'wishes', label: '愿望清单', icon: ListChecks, group: 'analysis' },
   { id: 'replay', label: '聊天回放', icon: MessagesSquare, group: 'analysis' },
   { id: 'import', label: '导入聊天', icon: Upload, group: 'manage' },
   { id: 'settings', label: '设置', icon: Settings2, group: 'manage' },
@@ -122,6 +126,7 @@ const viewTitles: Record<AppView, string> = {
   shares: '一起看的内容',
   photos: '照片墙',
   moments: '关键时刻',
+  wishes: '愿望清单',
   replay: '聊天回放',
   import: '导入聊天',
   settings: '设置',
@@ -534,6 +539,19 @@ function App() {
     showToast(has ? '已取消收藏' : '已收藏，会出现在「关键时刻」里')
   }, [extras, updateArchive, showToast])
 
+  /** Offline snapshots and the share server show what was saved but can't change it. */
+  const readOnly = Boolean(snapshot) || (isDefault && Boolean(autoStatus?.readOnly))
+
+  const addWish = useCallback((message: ChatMessage) => {
+    const key = messageKey(message)
+    if (extras.wishes.some((wish) => wish.messageKey === key)) {
+      showToast('这句话已经在愿望清单里了')
+      return
+    }
+    updateArchive({ extras: { ...extras, wishes: [...extras.wishes, wishFromMessage(message)] } })
+    showToast('已加入愿望清单，可以在那里改文字和分类')
+  }, [extras, updateArchive, showToast])
+
   const saveNote = useCallback((date: string, text: string) => {
     const notes = { ...extras.notes }
     if (text) notes[date] = text
@@ -842,6 +860,18 @@ function App() {
         return media ? <MediaPage media={media} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} /> : null
       case 'shares':
         return <SharesPage messages={filtered} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} onSearch={(query) => openReplay({ query })} />
+      case 'wishes':
+        return (
+          <WishesPage
+            messages={viewMessages}
+            wishes={extras.wishes}
+            dismissed={extras.dismissedWishes}
+            profile={viewProfile}
+            readOnly={readOnly}
+            onChange={(change) => updateArchive({ extras: { ...extras, ...change } })}
+            onOpenReplay={openReplay}
+          />
+        )
       case 'photos':
         return <PhotosPage origin={syncTarget} profile={viewProfile} onOpenReplay={openReplay} />
       case 'moments':
@@ -933,9 +963,10 @@ function App() {
             target={replayTarget}
             bookmarks={extras.bookmarks}
             notes={extras.notes}
-            readOnly={Boolean(snapshot)}
-            onToggleBookmark={snapshot ? undefined : toggleBookmark}
-            onSaveNote={snapshot ? undefined : saveNote}
+            readOnly={readOnly}
+            onToggleBookmark={readOnly ? undefined : toggleBookmark}
+            onSaveNote={readOnly ? undefined : saveNote}
+            onAddWish={readOnly ? undefined : addWish}
             voiceSource={syncTarget ? (message) => voiceUrl(syncTarget.username, message.ts) : undefined}
           />
         )
