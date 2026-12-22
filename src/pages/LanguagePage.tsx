@@ -109,6 +109,36 @@ export default function LanguagePage({
         <WordColumn title={`${names.partner} 的口头禅`} eyebrow="03 · 专属词" tone="partner" words={language.partnerWords} own="partner" names={names} onSearch={onSearch} />
       </section>
 
+      {language.months.some((month) => month.topics.length) ? (
+        <section className="panel sleep-panel">
+          <PanelHeading
+            eyebrow="每月话题"
+            title="那个月你们在聊什么"
+            description={<>和其他月份相比突然多出来的词，点一下回到那个月第一次提到的地方。<span className="mint-text">绿色</span>多半是 {names.me} 说的，<span className="coral-text">橙色</span>多半是 {names.partner}。</>}
+          />
+          <ol className="topic-months">
+            {[...language.months].reverse().filter((month) => month.topics.length).map((month) => (
+              <li key={month.month}>
+                <time>{month.month.slice(0, 4)} 年 {Number(month.month.slice(5))} 月<small>{formatNumber(month.messages)} 条文字</small></time>
+                <div className="topic-words">
+                  {month.topics.map((topic) => (
+                    <button
+                      key={topic.word}
+                      type="button"
+                      className={topic.mine / topic.count >= 0.65 ? 'mine' : topic.partner / topic.count >= 0.65 ? 'partner' : ''}
+                      title={`${topic.count} 条消息提到，约为平时的 ${Math.round(topic.lift)} 倍（${names.me} ${topic.mine} / ${names.partner} ${topic.partner}）`}
+                      onClick={() => onOpenReplay({ messageId: topic.firstMessageId })}
+                    >
+                      {topic.word}
+                    </button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+
       <section className="lower-grid language-pair">
         <article className="panel">
           <PanelHeading eyebrow="04 · 情话词典" title="那些反复说出口的话" description={`统计包含这些词的消息条数，左边是 ${names.me}，右边是 ${names.partner}。`} />

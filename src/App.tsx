@@ -1,5 +1,6 @@
 import {
   Activity,
+  BedDouble,
   BookHeart,
   ArrowLeftRight,
   ChevronsUpDown,
@@ -28,6 +29,7 @@ import type { LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ImportWorkspace from './components/ImportWorkspace'
 import MobileNav from './components/MobileNav'
+import NewsPanel from './components/NewsPanel'
 import ShareCardDialog from './components/ShareCardDialog'
 import { usePointerGlow, useScrollReveal, useScrolled } from './components/motion'
 import { demoProfile, getDemoMessages } from './data/demo'
@@ -52,6 +54,7 @@ import {
 import { formatNumber, formatShortDate } from './lib/format'
 import { applyParticipantRoles, parseChatFile } from './lib/importer'
 import { buildInsights } from './lib/insights'
+import { useNews } from './lib/news'
 import { buildMedia } from './lib/media'
 import { buildTrends } from './lib/trends'
 import { wishFromMessage } from './lib/wishes'
@@ -86,6 +89,7 @@ import MediaPage from './pages/MediaPage'
 import MomentsPage from './pages/MomentsPage'
 import PhotosPage from './pages/PhotosPage'
 import SharesPage from './pages/SharesPage'
+import SleepPage from './pages/SleepPage'
 import PrintReport from './pages/PrintReport'
 import WishesPage from './pages/WishesPage'
 import YearbookPage from './pages/YearbookPage'
@@ -95,7 +99,7 @@ import TrendsPage from './pages/TrendsPage'
 import SettingsPage, { type ArchiveEntry } from './pages/SettingsPage'
 import type { ArchiveExtras, ChatImportResult, ChatMessage, Dictionary, LanguageAnalytics, MetricSettings, Profile, Speaker } from './types'
 
-export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'shares' | 'photos' | 'moments' | 'wishes' | 'replay' | 'import' | 'settings' | 'print' | 'yearbook'
+export type AppView = 'overview' | 'story' | 'trends' | 'rhythm' | 'language' | 'media' | 'sleep' | 'shares' | 'photos' | 'moments' | 'wishes' | 'replay' | 'import' | 'settings' | 'print' | 'yearbook'
 
 const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 'analysis' | 'manage' }> = [
   { id: 'overview', label: '消息总览', icon: LayoutDashboard, group: 'analysis' },
@@ -103,6 +107,7 @@ const allNavItems: Array<{ id: AppView; label: string; icon: LucideIcon; group: 
   { id: 'trends', label: '变化趋势', icon: LineChart, group: 'analysis' },
   { id: 'rhythm', label: '互动节奏', icon: Activity, group: 'analysis' },
   { id: 'language', label: '语言线索', icon: MessageSquareQuote, group: 'analysis' },
+  { id: 'sleep', label: '晚安与作息', icon: BedDouble, group: 'analysis' },
   { id: 'media', label: '声音与画面', icon: AudioLines, group: 'analysis' },
   { id: 'shares', label: '一起看的内容', icon: Share2, group: 'analysis' },
   { id: 'photos', label: '照片墙', icon: Images, group: 'analysis' },
@@ -126,6 +131,7 @@ const viewTitles: Record<AppView, string> = {
   language: '语言线索',
   media: '声音与画面',
   shares: '一起看的内容',
+  sleep: '晚安与作息',
   photos: '照片墙',
   moments: '关键时刻',
   wishes: '愿望清单',
@@ -612,6 +618,8 @@ function App() {
   }, [view, dayMessages, viewMessages, viewProfile, dictionary, extras, metrics])
   const today = toDateString(new Date())
   const onThisDay = useMemo(() => (view === 'overview' ? buildOnThisDay(viewMessages, today) : []), [view, viewMessages, today])
+  // on the default archive, wait until it's known which of the two is looking
+  const { news, dismiss: dismissNews } = useNews(isDefault && !autoStatus ? '' : activeId, messages, extras, self, view === 'overview' && !booting)
   const festivals = useMemo(
     () => (view === 'moments' ? buildFestivalTable(viewMessages, viewProfile) : undefined),
     [view, viewMessages, viewProfile],
@@ -946,6 +954,8 @@ function App() {
         ) : <LanguageSkeleton count={filtered.length} />
       case 'media':
         return media ? <MediaPage media={media} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} /> : null
+      case 'sleep':
+        return <SleepPage messages={filtered} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} />
       case 'shares':
         return <SharesPage messages={filtered} profile={viewProfile} controls={rangeControls} onOpenReplay={openReplay} onSearch={(query) => openReplay({ query })} />
       case 'wishes':
@@ -1088,6 +1098,17 @@ function App() {
             onOpenReplay={openReplay}
             onPlayStory={() => setView('story')}
             onThisDay={onThisDay}
+            news={news ? (
+              <NewsPanel
+                news={news}
+                messages={messages}
+                people={{ me: profile.myName, partner: profile.partnerName }}
+                self={self}
+                onOpenReplay={openReplay}
+                onOpenWishes={() => setView('wishes')}
+                onDismiss={dismissNews}
+              />
+            ) : null}
             storyLabel={storyYear ? `播放 ${storyYear} 年度回顾` : undefined}
           />
         )
@@ -1236,7 +1257,7 @@ function App() {
           <div className="topbar-actions">
             <div className="sync-status">
               <span className={`status-dot ${isDemo ? 'demo' : ''}`} />
-              <span>{snapshot ? '离线快照 · 只读' : booting ? '正在打开档案' : isDemo ? '演示数据模式' : isDefault ? '本机默认档案' : '本地档案已载入'}</span>
+              <span>{snapshot ? '离线快照 · 只读' : booting ? '正在打开档案' : isDemo ? '演示数据模式' : visitor ? '两个人的档案' : isDefault ? '本机默认档案' : '本地档案已载入'}</span>
             </div>
             {view !== 'import' && view !== 'settings' ? (
               <>

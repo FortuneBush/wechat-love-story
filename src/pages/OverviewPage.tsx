@@ -53,7 +53,10 @@ export default function OverviewPage({
   onPlayStory,
   storyLabel,
   onThisDay,
+  news,
 }: {
+  /** what's new since the last visit; not in the print view */
+  news?: ReactNode
   /** the same date in earlier years */
   onThisDay?: OnThisDay[]
   analytics: ChatAnalytics
@@ -84,6 +87,7 @@ export default function OverviewPage({
 
   return (
     <div className="page-content">
+      {news}
       <HeroBanner
         profile={profile}
         daily={analytics.daily}

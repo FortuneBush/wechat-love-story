@@ -247,6 +247,13 @@ export interface ChatAnalytics {
   recentMessages: ChatMessage[]
 }
 
+export interface MonthTopics {
+  /** YYYY-MM */
+  month: string
+  messages: number
+  topics: Array<{ word: string; count: number; mine: number; partner: number; /** times its usual rate */ lift: number; firstMessageId: string }>
+}
+
 export interface LanguageAnalytics {
   topWords: KeywordStat[]
   myWords: KeywordStat[]
@@ -254,4 +261,6 @@ export interface LanguageAnalytics {
   phrases: PhraseStat[]
   emojis: KeywordStat[]
   longest: PerSpeaker<ChatMessage | null>
+  /** what each month was about, oldest first */
+  months: MonthTopics[]
 }

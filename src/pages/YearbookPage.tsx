@@ -18,6 +18,8 @@ interface MonthPage {
   callSeconds: number
   days: Map<string, number>
   words: string[]
+  /** what this month was about, unlike the rest of the year */
+  topics: string[]
   sweet: string
   quotes: ChatMessage[]
   notes: Array<[string, string]>
@@ -46,6 +48,7 @@ function buildMonths(messages: ChatMessage[], extras: ArchiveExtras): MonthPage[
     const month = message.date.slice(0, 7)
     byMonth.set(month, [...(byMonth.get(month) ?? []), message])
   })
+  const topics = new Map(buildLanguage(messages, extras.dictionary).months.map((month) => [month.month, month.topics.map((topic) => topic.word)]))
   return [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, items]) => {
     const days = new Map<string, number>()
     let mine = 0
@@ -69,6 +72,7 @@ function buildMonths(messages: ChatMessage[], extras: ArchiveExtras): MonthPage[
       callSeconds,
       days,
       words: language.topWords.slice(0, 8).map((word) => word.word),
+      topics: topics.get(month)?.slice(0, 6) ?? [],
       sweet: sweet ? `「${sweet.label}」说了 ${formatNumber(sweet.mine + sweet.partner)} 次` : '',
       quotes: pickQuotes(items, bookmarks),
       notes: Object.entries(extras.notes).filter(([date, note]) => date.startsWith(month) && note.trim()).sort(([a], [b]) => a.localeCompare(b)),
@@ -207,6 +211,7 @@ export default function YearbookPage({
                   <span style={{ flexGrow: Math.max(1, page.mine) }}>{names.me} {formatNumber(page.mine)}</span>
                   <span style={{ flexGrow: Math.max(1, page.partner) }}>{names.partner} {formatNumber(page.partner)}</span>
                 </div>
+                {page.topics.length ? <p className="yb-words"><b>这个月在聊</b>{page.topics.join(' · ')}</p> : null}
                 {page.words.length ? <p className="yb-words"><b>这个月常说</b>{page.words.join(' · ')}</p> : null}
                 {page.sweet ? <p className="yb-sweet">{page.sweet}</p> : null}
               </div>

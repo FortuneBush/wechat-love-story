@@ -3839,3 +3839,205 @@ button.reply-median {
   display: flex;
   gap: 6px;
 }
+
+/* what's new since the last visit */
+.news-panel {
+  margin-bottom: 18px;
+  background: linear-gradient(135deg, #f1f8f4, var(--surface-strong));
+  border-color: #cfe3da;
+}
+
+.news-panel header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--teal);
+}
+
+.news-panel h2 {
+  flex: 1;
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.news-panel ul {
+  display: grid;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.news-panel li button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 4px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-top: 1px solid #e0ece6;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.news-panel li:first-child button {
+  border-top: 0;
+}
+
+.news-panel li button:hover {
+  color: var(--teal);
+}
+
+.news-panel li button > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.news-panel li button > svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.news-icon {
+  display: grid;
+  flex: 0 0 auto;
+  color: var(--teal);
+}
+
+.news-more {
+  padding: 4px 0 6px 29px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 晚安与作息 */
+.sleep-panel {
+  margin-bottom: 18px;
+}
+
+.sleep-clocks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.sleep-clocks > div {
+  display: grid;
+  gap: 3px;
+  padding: 14px 16px;
+  background: #f1f7f4;
+  border-radius: 10px;
+}
+
+.sleep-clocks > div.partner {
+  background: #fbf1ed;
+}
+
+.sleep-clocks span {
+  color: var(--teal);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.sleep-clocks .partner span {
+  color: var(--coral);
+}
+
+.sleep-clocks strong {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sleep-clocks small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.share-icon.sleep-time {
+  width: 52px;
+  color: var(--lilac);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 760;
+}
+
+/* 每月话题 */
+.topic-months {
+  display: grid;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topic-months li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 14px;
+  padding: 11px 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.topic-months time {
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.topic-months time small {
+  display: block;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.topic-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.topic-words button {
+  padding: 5px 11px;
+  color: var(--ink);
+  background: #f4f6f2;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.topic-words button.mine {
+  color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.topic-words button.partner {
+  color: #aa5e4d;
+  background: var(--coral-soft);
+}
+
+.topic-words button:hover {
+  border-color: #a9c9bd;
+}
+
+@media (max-width: 680px) {
+  .topic-months li {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+
+  .topic-months time small {
+    display: inline;
+    margin-left: 8px;
+  }
+}

@@ -18,6 +18,7 @@ import type {
   TrendPoint,
 } from '../types'
 import { formatDuration, parseCall } from './media'
+import { monthlyTopics, type MonthWords } from './topics'
 import { addDays, addYears, daysBetween, pad, weekdayIndex, weekStart } from './time'
 
 /* -------------------------------- metrics -------------------------------- */
@@ -350,7 +351,7 @@ const STOPWORDS = new Set(
 )
 
 const EMOJI_EXCLUDE = new Set(['[图片]', '[语音]', '[视频]', '[通话]', '[动画表情]', '[表情]', '[链接]', '[文件]', '[位置]', '[系统消息]', '[红包]', '[转账]'])
-const emojiPattern = /\[[一-龥a-zA-Z]{1,5}\]|\p{Extended_Pictographic}/gu
+const emojiPattern = /\[[一-龥a-zA-Z]{1,12}\]|\p{Extended_Pictographic}/gu
 
 export const PHRASES: Array<{ label: string; pattern: RegExp }> = [
   { label: '晚安', pattern: /晚安/ },
@@ -533,7 +534,17 @@ export function buildLanguage(messages: ChatMessage[], dictionary?: Dictionary):
   const PHRASE_LIST = phrasesFor(dictionary)
   const stopwords = new Set((dictionary?.stopwords ?? []).map((word) => word.trim().toLowerCase()).filter(Boolean))
   const customWords = dictionaryWords(dictionary).filter((word) => !stopwords.has(word))
-  const runsByMessage: Array<{ speaker: Speaker; runs: string[] }> = []
+  const runsByMessage: Array<{ message: ChatMessage; speaker: Speaker; runs: string[] }> = []
+  const months = new Map<string, MonthWords>()
+  const inMonth = (word: string, message: ChatMessage) => {
+    const month = months.get(message.date.slice(0, 7))
+    if (!month) return
+    const stat = month.words.get(word) ?? { count: 0, mine: 0, days: new Set<string>(), firstMessageId: message.id }
+    stat.count += 1
+    if (message.speaker === 'me') stat.mine += 1
+    stat.days.add(message.date)
+    month.words.set(word, stat)
+  }
   const words = new Map<string, KeywordStat>()
   const emojis = new Map<string, KeywordStat>()
   const phrases: PhraseStat[] = PHRASE_LIST.map(({ label }) => ({ label, mine: 0, partner: 0, firstDate: '', firstMessageId: '' }))
@@ -549,6 +560,10 @@ export function buildLanguage(messages: ChatMessage[], dictionary?: Dictionary):
   messages.forEach((message) => {
     const { content, speaker } = message
     if (message.type !== 'text') return
+    const monthKey = message.date.slice(0, 7)
+    const month = months.get(monthKey) ?? { messages: 0, words: new Map() }
+    month.messages += 1
+    months.set(monthKey, month)
     for (const match of content.matchAll(emojiPattern)) {
       if (!EMOJI_EXCLUDE.has(match[0])) bump(emojis, match[0], speaker)
     }
@@ -573,16 +588,21 @@ export function buildLanguage(messages: ChatMessage[], dictionary?: Dictionary):
     customWords.forEach((word) => {
       if (content.toLowerCase().includes(word)) tokens.add(word)
     })
-    tokens.forEach((token) => bump(words, token, speaker))
-    if (runs.length) runsByMessage.push({ speaker, runs })
+    tokens.forEach((token) => {
+      bump(words, token, speaker)
+      inMonth(token, message)
+    })
+    if (runs.length) runsByMessage.push({ message, speaker, runs })
   })
 
   // New words: pieces that keep turning up in the runs of single characters
   const newWords = new Set(discoverWords(runsByMessage, stopwords).filter((word) => !customWords.includes(word)))
   if (newWords.size) {
-    runsByMessage.forEach(({ speaker, runs }) => {
+    runsByMessage.forEach(({ message, speaker, runs }) => {
       piecesOf(runs).forEach((piece) => {
-        if (newWords.has(piece)) bump(words, piece, speaker)
+        if (!newWords.has(piece)) return
+        bump(words, piece, speaker)
+        inMonth(piece, message)
       })
     })
   }
@@ -595,6 +615,7 @@ export function buildLanguage(messages: ChatMessage[], dictionary?: Dictionary):
     phrases: phrases.sort((a, b) => b.mine + b.partner - (a.mine + a.partner)),
     emojis: [...emojis.values()].sort((a, b) => b.count - a.count).slice(0, 12),
     longest,
+    months: monthlyTopics(months),
   }
 }
 
