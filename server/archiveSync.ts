@@ -10,22 +10,14 @@
  * a scheduled task), so every read-modify-write holds a small lock file and replaces the
  * archive atomically.
  */
-import { closeSync, existsSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { mergeLatest } from '../src/lib/archive'
 import { applyParticipantRoles, parseChatFile } from '../src/lib/importer'
 import { decodeSnapshotRows, encodeSnapshotRows, type ArchiveOrigin, type SnapshotPayload } from '../src/lib/rows'
-import type { ArchiveExtras, Profile, Speaker } from '../src/types'
+import type { Speaker } from '../src/types'
+import { archivePaths, readArchive, withLock, writeArchive } from './archiveFile'
 import { ensureDecryptedDir, loadKeyMap, resolveDbStorage } from './wechatDecryptor'
 import { extractChat, listSessions, resolveDecryptedDir } from './wechatExtractor'
-
-export function archivePaths(root = process.cwd()) {
-  return {
-    archive: resolve(root, 'local', 'default-archive.json'),
-    status: resolve(root, 'local', 'sync-status.json'),
-    log: resolve(root, 'local', 'sync.log'),
-  }
-}
 
 export interface SyncResult {
   /** updated: new messages were written; unchanged: already current; skipped: nothing to sync from */
@@ -42,68 +34,6 @@ export interface SyncStatus {
   result: SyncResult
   /** last time a sync brought in new messages */
   updatedAt?: string
-}
-
-/* ---------------------------------- lock --------------------------------- */
-
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
-
-/** Runs `work` while holding `<file>.lock`; a lock older than two minutes is taken as abandoned. */
-export async function withLock<T>(file: string, work: () => T | Promise<T>): Promise<T> {
-  const lock = `${file}.lock`
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      closeSync(openSync(lock, 'wx'))
-      break
-    } catch {
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > 120_000) unlinkSync(lock)
-      } catch {
-        // gone in the meantime
-      }
-      if (attempt > 100) throw new Error('默认档案正被另一个进程占用')
-      await sleep(200)
-    }
-  }
-  try {
-    return await work()
-  } finally {
-    try {
-      unlinkSync(lock)
-    } catch {
-      // already removed
-    }
-  }
-}
-
-export function readArchive(file: string): SnapshotPayload | null {
-  if (!existsSync(file)) return null
-  try {
-    const payload = JSON.parse(readFileSync(file, 'utf8')) as SnapshotPayload
-    return payload.version === 1 && Array.isArray(payload.rows) ? payload : null
-  } catch {
-    return null
-  }
-}
-
-/** Replaces the file in one step, so readers never see half of it. */
-export function writeArchive(file: string, payload: SnapshotPayload) {
-  const temp = `${file}.${process.pid}.tmp`
-  writeFileSync(temp, JSON.stringify(payload))
-  renameSync(temp, file)
-}
-
-/** Saves names, bookmarks, notes and words from the page without touching the messages. */
-export async function patchArchive(file: string, change: { profile?: Profile; extras?: ArchiveExtras }) {
-  return withLock(file, () => {
-    const current = readArchive(file)
-    if (!current) throw new Error('没有默认档案')
-    writeArchive(file, {
-      ...current,
-      ...(change.profile ? { profile: change.profile } : {}),
-      ...(change.extras ? { extras: change.extras } : {}),
-    })
-  })
 }
 
 /* ---------------------------------- sync --------------------------------- */
@@ -143,7 +73,7 @@ export async function syncDefaultArchive(root = process.cwd()): Promise<SyncResu
   })
   const fresh = applyParticipantRoles(parsed.messages, roles).sort((a, b) => a.ts - b.ts)
 
-  return withLock(paths.archive, () => {
+  return withLock(paths.archive, async () => {
     // read again: the page may have saved a bookmark while WeChat was being read
     const current = readArchive(paths.archive)
     if (!current) return result('skipped', '默认档案不见了')
@@ -151,7 +81,7 @@ export async function syncDefaultArchive(root = process.cwd()): Promise<SyncResu
     const { messages, added, rewritten } = mergeLatest(before, fresh)
     const changed = added > 0 || messages.length !== before.length || rewritten
     if (changed || !current.origin) {
-      writeArchive(paths.archive, {
+      await writeArchive(paths.archive, {
         ...current,
         origin,
         ...(changed ? { syncedAt: checkedAt, rows: encodeSnapshotRows(messages) } : {}),

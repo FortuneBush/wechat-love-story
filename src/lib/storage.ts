@@ -1,4 +1,5 @@
 import type { ArchiveExtras, ChatMessage, MetricSettings, Profile } from '../types'
+import { emptyExtras, normalizeExtras } from './extrasOps'
 import type { ArchiveOrigin } from './snapshot'
 
 /**
@@ -18,23 +19,7 @@ const ACTIVE_KEY = 'vca.activeArchive'
 const METRICS_KEY = 'vca.metrics'
 const PERSPECTIVE_KEY = 'vca.perspective'
 
-export const emptyExtras = (): ArchiveExtras => ({ bookmarks: [], notes: {}, dictionary: { phrases: [], firsts: [], stopwords: [] }, wishes: [], dismissedWishes: [] })
-
-/** Fills in fields older archives and snapshots don't have. */
-export function normalizeExtras(extras?: Partial<ArchiveExtras> | null): ArchiveExtras {
-  const base = emptyExtras()
-  return {
-    bookmarks: Array.isArray(extras?.bookmarks) ? extras.bookmarks : base.bookmarks,
-    notes: extras?.notes && typeof extras.notes === 'object' ? extras.notes : base.notes,
-    dictionary: {
-      phrases: extras?.dictionary?.phrases ?? [],
-      firsts: extras?.dictionary?.firsts ?? [],
-      stopwords: extras?.dictionary?.stopwords ?? [],
-    },
-    wishes: Array.isArray(extras?.wishes) ? extras.wishes : base.wishes,
-    dismissedWishes: Array.isArray(extras?.dismissedWishes) ? extras.dismissedWishes : base.dismissedWishes,
-  }
-}
+export { emptyExtras, normalizeExtras }
 
 /** The light part of an imported archive: listed without loading any messages. */
 export interface ArchiveMeta {

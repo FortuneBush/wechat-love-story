@@ -36,24 +36,30 @@ function highlight(text: string, query: string): ReactNode {
 }
 
 /** A day's note: shown under the date, editable in place. */
-function DayNote({ date, note, readOnly, onSave }: { date: string; note?: string; readOnly?: boolean; onSave?: (date: string, text: string) => void }) {
+function DayNote({ date, note, readOnly, onSave }: { date: string; note?: string; readOnly?: boolean; onSave?: (date: string, text: string, was: string) => void }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(note ?? '')
-  useEffect(() => setDraft(note ?? ''), [note])
+  // the note as it was when editing began: the other person may change it while this one types
+  const [was, setWas] = useState('')
+  const edit = () => {
+    setDraft(note ?? '')
+    setWas(note ?? '')
+    setEditing(true)
+  }
   if (editing && onSave) {
     return (
       <form
         className="day-note editing"
         onSubmit={(event) => {
           event.preventDefault()
-          onSave(date, draft.trim())
+          onSave(date, draft.trim(), was)
           setEditing(false)
         }}
       >
         <textarea autoFocus rows={2} maxLength={500} value={draft} placeholder="这一天发生了什么？写给以后的你们看" onChange={(event) => setDraft(event.target.value)} />
         <div>
           <button type="submit" className="primary-button">保存</button>
-          <button type="button" className="ghost-button" onClick={() => { setDraft(note ?? ''); setEditing(false) }}>取消</button>
+          <button type="button" className="ghost-button" onClick={() => setEditing(false)}>取消</button>
         </div>
       </form>
     )
@@ -63,12 +69,12 @@ function DayNote({ date, note, readOnly, onSave }: { date: string; note?: string
       <div className="day-note">
         <NotebookPen size={13} aria-hidden="true" />
         <p>{note}</p>
-        {!readOnly && onSave ? <button type="button" className="text-button" onClick={() => setEditing(true)}>编辑</button> : null}
+        {!readOnly && onSave ? <button type="button" className="text-button" onClick={edit}>编辑</button> : null}
       </div>
     )
   }
   return !readOnly && onSave ? (
-    <button type="button" className="day-note-add" onClick={() => setEditing(true)}><NotebookPen size={12} /> 写一句备注</button>
+    <button type="button" className="day-note-add" onClick={edit}><NotebookPen size={12} /> 写一句备注</button>
   ) : null
 }
 
@@ -94,7 +100,7 @@ export default function ReplayPage({
   /** in a snapshot: bookmarks and notes are shown but can't be changed */
   readOnly?: boolean
   onToggleBookmark?: (message: ChatMessage) => void
-  onSaveNote?: (date: string, text: string) => void
+  onSaveNote?: (date: string, text: string, was: string) => void
   /** puts a text message on the wish list */
   onAddWish?: (message: ChatMessage) => void
   /** where a voice message can be played from; absent when the chat isn't on this computer */

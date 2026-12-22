@@ -57,6 +57,9 @@ export interface Wish {
   createdAt: string
   /** YYYY-MM-DD it came true */
   doneOn?: string
+  /** who put it on the list / ticked it off; missing on the oldest ones, which are "me" */
+  by?: Speaker
+  doneBy?: Speaker
   /** the message it came from (see messageKey) */
   messageKey?: string
 }

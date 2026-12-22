@@ -74,7 +74,8 @@ import {
   type ArchiveMeta,
 } from './lib/storage'
 import { loadDefaultArchive, snapshot, type ArchiveOrigin, type Snapshot } from './lib/snapshot'
-import { canSyncWeChat, fetchDefaultStatus, fetchLatest, mergeLatest, patchDefaultArchive, resolveOrigin, syncDefaultOnServer, type DefaultSyncStatus } from './lib/sync'
+import { applyExtrasOps, type ExtrasOp } from './lib/extrasOps'
+import { canSyncWeChat, RefusedError, sendExtrasOps, fetchDefaultStatus, fetchLatest, mergeLatest, patchDefaultArchive, resolveOrigin, syncDefaultOnServer, type DefaultSyncStatus } from './lib/sync'
 import { voiceUrl } from './lib/wechatBridge'
 import { daysBetween, toDateString } from './lib/time'
 import OverviewPage from './pages/OverviewPage'
@@ -295,53 +296,127 @@ function App() {
 
   /* ---------------------- names, bookmarks, notes, words ---------------------- */
 
-  const defaultSaveTimer = useRef(0)
-  /** Saves what the people changed (names, bookmarks, notes, words) where the archive lives. */
-  const updateArchive = useCallback((change: { profile?: Profile; extras?: ArchiveExtras }) => {
-    if (change.profile) setProfile(change.profile)
-    if (change.extras) setExtras(change.extras)
+  const activeIdRef = useRef(activeId)
+  activeIdRef.current = activeId
+  /** The default archive's file time as this page last saw it. */
+  const knownMtime = useRef(0)
+  /** What the background sync last did for the default archive (null where no local server answers). */
+  const [autoStatus, setAutoStatus] = useState<DefaultSyncStatus | null>(null)
+  /** This page is open through the share link: whoever is here is the other person. */
+  const visitor = isDefault && Boolean(autoStatus?.visitor)
+  const self: Speaker = visitor ? 'partner' : 'me'
+
+  const saveProfile = useCallback((next: Profile) => {
     if (activeId === 'default' && defaultArchive.current) {
-      defaultArchive.current = { ...defaultArchive.current, ...change }
-      // the default archive is one file; write it once typing has settled
-      window.clearTimeout(defaultSaveTimer.current)
-      defaultSaveTimer.current = window.setTimeout(() => {
-        defaultSaveTimer.current = 0
-        const archive = defaultArchive.current
-        // only the names and the people's own additions: the messages are the server's to update
-        if (archive) void patchDefaultArchive({ profile: archive.profile, extras: archive.extras }).catch(() => showToast('没能写回默认档案，修改只在这次打开时有效'))
-      }, 800)
+      setProfile(next)
+      defaultArchive.current = { ...defaultArchive.current, profile: next }
+      void patchDefaultArchive({ profile: next }).catch(() => showToast('没能写回默认档案，修改只在这次打开时有效'))
+      return
+    }
+    setProfile(next)
+    const meta = archives.find((item) => item.id === activeId)
+    if (!meta) return
+    const changed = { ...meta, profile: next }
+    setArchives((current) => current.map((item) => (item.id === changed.id ? changed : item)))
+    void saveMeta(changed).catch(() => showToast('浏览器没能保存这次修改'))
+  }, [activeId, archives, showToast])
+
+  // Both people can have the default archive open. Changes show here at once, wait in line, and
+  // are merged into the newest file by the server; its answer includes what the other one did.
+  const pendingOps = useRef<ExtrasOp[]>([])
+  const sending = useRef(false)
+  const retryTimer = useRef(0)
+  const selfRef = useRef(self)
+  selfRef.current = self
+
+  /** Takes the server's version, with whatever is still waiting to be sent on top. */
+  const adoptExtras = useCallback((saved: ArchiveExtras) => {
+    const merged = applyExtrasOps(saved, pendingOps.current, selfRef.current)
+    if (defaultArchive.current) defaultArchive.current = { ...defaultArchive.current, extras: merged }
+    if (activeIdRef.current === 'default') setExtras(merged)
+  }, [])
+
+  const sendPending = useCallback(async () => {
+    if (sending.current) return
+    sending.current = true
+    window.clearTimeout(retryTimer.current)
+    try {
+      while (pendingOps.current.length) {
+        const batch = pendingOps.current.slice(0, 50)
+        try {
+          const saved = await sendExtrasOps(batch)
+          pendingOps.current = pendingOps.current.slice(batch.length)
+          // nothing else changed in between, so this page has seen everything in the file
+          if (saved.previousMtime === knownMtime.current) knownMtime.current = saved.archiveMtime
+          adoptExtras(saved.extras)
+        } catch (error) {
+          if (!(error instanceof RefusedError)) {
+            showToast('还没有存上，会自动重试，先别关掉页面')
+            retryTimer.current = window.setTimeout(() => void sendPending(), 8000)
+            return
+          }
+          // it will never be accepted: drop it and show what is really saved
+          pendingOps.current = pendingOps.current.slice(batch.length)
+          showToast(`没有保存：${error.message}`)
+          const archive = await loadDefaultArchive()
+          if (archive) adoptExtras(normalizeExtras(archive.extras))
+        }
+      }
+    } finally {
+      sending.current = false
+    }
+  }, [adoptExtras, showToast])
+
+  /** Changes bookmarks, notes, wishes or words of the open archive and saves them where it lives. */
+  const changeExtras = useCallback((ops: ExtrasOp[]) => {
+    if (activeId === 'default' && defaultArchive.current) {
+      const next = applyExtrasOps(normalizeExtras(defaultArchive.current.extras), ops, self)
+      defaultArchive.current = { ...defaultArchive.current, extras: next }
+      setExtras(next)
+      pendingOps.current.push(...ops)
+      void sendPending()
       return
     }
     const meta = archives.find((item) => item.id === activeId)
+    const next = applyExtrasOps(meta?.extras ?? extras, ops, 'me')
+    setExtras(next)
     if (!meta) return
-    const next = { ...meta, ...change }
-    setArchives((current) => current.map((item) => (item.id === next.id ? next : item)))
-    void saveMeta(next).catch(() => showToast('浏览器没能保存这次修改'))
-  }, [activeId, archives, showToast])
+    const changed = { ...meta, extras: next }
+    setArchives((current) => current.map((item) => (item.id === changed.id ? changed : item)))
+    void saveMeta(changed).catch(() => showToast('浏览器没能保存这次修改'))
+  }, [activeId, archives, extras, self, sendPending, showToast])
+
+  // closing the tab with something unsent would lose it without a word
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (pendingOps.current.length) event.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
 
   /* --------------------------------- sync --------------------------------- */
 
   const messagesRef = useRef(messages)
   messagesRef.current = messages
 
-  /** What the background sync last did for the default archive (null where no local server answers). */
-  const [autoStatus, setAutoStatus] = useState<DefaultSyncStatus | null>(null)
-  const knownMtime = useRef(0)
-  const activeIdRef = useRef(activeId)
-  activeIdRef.current = activeId
-
-  /** Loads the default archive file again after a sync wrote to it; names and words stay as they are here. */
+  /** Loads the default archive file again after a sync or the other person changed it. */
   const reloadDefault = useCallback(async () => {
     const archive = await loadDefaultArchive()
     if (!archive) return null
     const previous = defaultArchive.current
-    defaultArchive.current = { ...archive, profile: previous?.profile ?? archive.profile, extras: previous?.extras ?? archive.extras }
+    const saved = normalizeExtras(archive.extras)
+    // the same chat with only a wish added: keep the messages, so nothing is counted again
+    const sameChat = Boolean(previous) && previous?.syncedAt === archive.syncedAt && previous?.messages.length === archive.messages.length
+    defaultArchive.current = { ...archive, messages: sameChat && previous ? previous.messages : archive.messages }
     if (activeIdRef.current === 'default') {
-      setMessages(archive.messages)
+      if (!sameChat) setMessages(archive.messages)
       setSyncedAt(archive.syncedAt ?? '')
+      setProfile(archive.profile)
     }
-    return archive
-  }, [])
+    adoptExtras(saved)
+    const known = new Set(previous?.extras?.wishes?.map((wish) => wish.id))
+    const newWishes = saved.wishes.filter((wish) => !known.has(wish.id) && (wish.by ?? 'me') !== selfRef.current)
+    return { archive, newWishes }
+  }, [adoptExtras])
 
   /** Pulls the chat again from this computer's WeChat and saves what's new where the archive lives. */
   const runSync = useCallback(async (target: ArchiveOrigin, quiet: boolean) => {
@@ -355,7 +430,9 @@ function App() {
         const { result, status } = await syncDefaultOnServer()
         if (status) {
           setAutoStatus(status)
-          knownMtime.current = status.archiveMtime
+          // only when the file is read again below: otherwise the other person's change since the
+          // last look would count as seen, and never show up here
+          if (result.status === 'updated') knownMtime.current = status.archiveMtime
         }
         if (result.status === 'updated') await reloadDefault()
         if (result.status === 'updated' && result.added > 0) showToast(`已从微信同步 ${formatNumber(result.added)} 条新消息`)
@@ -428,13 +505,16 @@ function App() {
         knownMtime.current = status.archiveMtime
         return
       }
-      // changed on disk, and not by a save of ours still waiting to be written
-      if (status.archiveMtime !== knownMtime.current && !defaultSaveTimer.current) {
+      // changed on disk, by a sync or by the other person; our own saves already moved knownMtime
+      if (status.archiveMtime !== knownMtime.current && !sending.current) {
         knownMtime.current = status.archiveMtime
         const before = messagesRef.current.length
-        const archive = await reloadDefault()
-        const added = archive ? archive.messages.length - before : 0
-        if (added > 0) showToast(`聊天记录已自动更新：新增 ${formatNumber(added)} 条消息`)
+        const loaded = await reloadDefault()
+        if (!loaded) return
+        const added = loaded.archive.messages.length - before
+        const other = status.visitor ? loaded.archive.profile.myName : loaded.archive.profile.partnerName
+        if (loaded.newWishes.length) showToast(`${other} 加了新愿望：${loaded.newWishes[loaded.newWishes.length - 1].text}`)
+        else if (added > 0) showToast(`聊天记录已自动更新：新增 ${formatNumber(added)} 条消息`)
       }
     }
     void check()
@@ -535,12 +615,12 @@ function App() {
   const toggleBookmark = useCallback((message: ChatMessage) => {
     const key = messageKey(message)
     const has = extras.bookmarks.includes(key)
-    updateArchive({ extras: { ...extras, bookmarks: has ? extras.bookmarks.filter((item) => item !== key) : [...extras.bookmarks, key] } })
+    changeExtras([{ op: 'bookmark', key, on: !has }])
     showToast(has ? '已取消收藏' : '已收藏，会出现在「关键时刻」里')
-  }, [extras, updateArchive, showToast])
+  }, [extras, changeExtras, showToast])
 
-  /** Offline snapshots and the share server show what was saved but can't change it. */
-  const readOnly = Boolean(snapshot) || (isDefault && Boolean(autoStatus?.readOnly))
+  /** Offline snapshots show what was saved but can't change it. */
+  const readOnly = Boolean(snapshot)
 
   const addWish = useCallback((message: ChatMessage) => {
     const key = messageKey(message)
@@ -548,17 +628,14 @@ function App() {
       showToast('这句话已经在愿望清单里了')
       return
     }
-    updateArchive({ extras: { ...extras, wishes: [...extras.wishes, wishFromMessage(message)] } })
+    changeExtras([{ op: 'wish.add', wish: wishFromMessage(message) }])
     showToast('已加入愿望清单，可以在那里改文字和分类')
-  }, [extras, updateArchive, showToast])
+  }, [extras, changeExtras, showToast])
 
-  const saveNote = useCallback((date: string, text: string) => {
-    const notes = { ...extras.notes }
-    if (text) notes[date] = text
-    else delete notes[date]
-    updateArchive({ extras: { ...extras, notes } })
+  const saveNote = useCallback((date: string, text: string, was: string) => {
+    changeExtras([{ op: 'note', date, text, was }])
     showToast(text ? '备注已保存' : '备注已删除')
-  }, [extras, updateArchive, showToast])
+  }, [changeExtras, showToast])
   // per-month changes and the time spent on each other; one cheap pass, used by several pages
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const trends = useMemo(() => buildTrends(filtered, analytics.spanDays), [filtered, analytics.spanDays, metrics])
@@ -868,7 +945,10 @@ function App() {
             dismissed={extras.dismissedWishes}
             profile={viewProfile}
             readOnly={readOnly}
-            onChange={(change) => updateArchive({ extras: { ...extras, ...change } })}
+            people={{ me: profile.myName, partner: profile.partnerName }}
+            self={self}
+            canSuggest={!readOnly && (!isDefault || autoStatus !== null) && !visitor}
+            onChange={changeExtras}
             onOpenReplay={openReplay}
           />
         )
@@ -902,11 +982,19 @@ function App() {
             firstDate={messages[0]?.date ?? ''}
             lastDate={messages[messages.length - 1]?.date ?? ''}
             onSaveProfile={(next) => {
-              updateArchive({ profile: next })
+              if (visitor) {
+                showToast(`称呼和日子要在 ${profile.myName} 的电脑上改`)
+                return
+              }
+              saveProfile(next)
               showToast('称呼和日子已保存')
             }}
             onSaveDictionary={(next) => {
-              updateArchive({ extras: { ...extras, dictionary: next } })
+              if (visitor) {
+                showToast(`词典要在 ${profile.myName} 的电脑上改`)
+                return
+              }
+              changeExtras([{ op: 'dictionary', dictionary: next }])
               showToast('词典已保存，正在重新统计')
             }}
             onChangeMetrics={setMetrics}

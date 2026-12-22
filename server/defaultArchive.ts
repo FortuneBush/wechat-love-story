@@ -6,7 +6,8 @@
  *   GET    /api/default-archive          the archive
  *   GET    /api/default-archive/status   when it was last checked against WeChat and last changed
  *   POST   /api/default-archive/sync     check WeChat for new messages now
- *   PATCH  /api/default-archive          save names, bookmarks, notes and words from the page
+ *   PATCH  /api/default-archive          save the names and days from the settings page
+ *   POST   /api/default-archive/changes  bookmarks, notes, wishes and words, one change at a time
  *
  * While the server runs it also syncs in the background (see autoSync.ts), so the archive —
  * and `npm run share`, which re-reads the file — keeps up with WeChat on its own.
@@ -14,12 +15,14 @@
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
-import type { ArchiveExtras, Profile } from '../src/types'
-import { archivePaths, patchArchive, readStatus } from './archiveSync'
+import type { Profile } from '../src/types'
+import { archivePaths, ChangeError, changeExtras, saveProfile } from './archiveFile'
+import { readStatus } from './archiveSync'
 import { autoSyncMinutes, runSyncProcess, startAutoSync, syncRunning } from './autoSync'
 
 const root = process.cwd()
-const archivePath = archivePaths(root).archive
+const paths = archivePaths(root)
+const archivePath = paths.archive
 
 function isSameOrigin(req: IncomingMessage) {
   const origin = req.headers.origin
@@ -85,13 +88,27 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return sendJson(res, result.status === 'error' ? 500 : 200, { result, status: statusBody() })
   }
 
+  if (path === '/changes' && req.method === 'POST') {
+    if (!req.headers['content-type']?.includes('application/json')) return sendJson(res, 400, { error: '只接受 JSON' })
+    try {
+      const body = JSON.parse(await readBody(req)) as { ops?: unknown }
+      // whoever sits at this computer is the person the archive belongs to
+      return sendJson(res, 200, await changeExtras(paths, body.ops, 'me'))
+    } catch (error) {
+      const refused = error instanceof ChangeError || error instanceof SyntaxError
+      return sendJson(res, refused ? 400 : 500, { error: error instanceof ChangeError ? error.message : '保存失败' })
+    }
+  }
+
   if (path === '/' && req.method === 'PATCH') {
     // JSON only: a cross-site form can't send that without a preflight this server never answers
     if (!req.headers['content-type']?.includes('application/json')) return sendJson(res, 400, { error: '只接受 JSON' })
     try {
-      const change = JSON.parse(await readBody(req)) as { profile?: Profile; extras?: ArchiveExtras }
-      if (typeof change !== 'object' || (!change.profile && !change.extras)) return sendJson(res, 400, { error: '没有要保存的内容' })
-      await patchArchive(archivePath, { profile: change.profile, extras: change.extras })
+      const change = JSON.parse(await readBody(req)) as { profile?: Profile; extras?: unknown }
+      // a tab from before changes were sent one by one would overwrite what the other person added
+      if (change.extras) return sendJson(res, 409, { error: '页面是旧版本，请刷新后再改' })
+      if (!change.profile || typeof change.profile !== 'object') return sendJson(res, 400, { error: '没有要保存的内容' })
+      await saveProfile(archivePath, change.profile)
       return sendJson(res, 200, { ok: true })
     } catch (error) {
       return sendJson(res, 500, { error: error instanceof Error ? error.message : '保存失败' })

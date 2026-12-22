@@ -5,7 +5,8 @@ import { messageKey } from '../lib/archive'
 import { formatLongDate, formatNumber } from '../lib/format'
 import { toDateString } from '../lib/time'
 import { newWishId, sortWishes, suggestWishes, wishCategoryLabels, type WishSuggestion } from '../lib/wishes'
-import type { ChatMessage, Profile, Wish, WishCategory } from '../types'
+import { mayRemoveWish, type ExtrasOp } from '../lib/extrasOps'
+import type { ChatMessage, Profile, Speaker, Wish, WishCategory } from '../types'
 
 const categories = Object.entries(wishCategoryLabels) as Array<[WishCategory, string]>
 const FIRST = 8
@@ -17,6 +18,9 @@ export default function WishesPage({
   dismissed,
   profile,
   readOnly,
+  people,
+  self,
+  canSuggest,
   onChange,
   onOpenReplay,
 }: {
@@ -24,9 +28,15 @@ export default function WishesPage({
   wishes: Wish[]
   dismissed: string[]
   profile: Profile
-  /** a snapshot or a shared page: the list is shown but can't be changed */
+  /** a snapshot: the list is shown but can't be changed */
   readOnly?: boolean
-  onChange: (change: { wishes?: Wish[]; dismissedWishes?: string[] }) => void
+  /** the two names by who they really are, whichever perspective the page is in */
+  people: { me: string; partner: string }
+  /** who is looking at this page */
+  self: Speaker
+  /** pick ideas out of the chat; only where the archive lives, the misses can be awkward */
+  canSuggest?: boolean
+  onChange: (ops: ExtrasOp[]) => void
   onOpenReplay: (target: { messageId?: string }) => void
 }) {
   const names = { me: profile.myName, partner: profile.partnerName }
@@ -48,7 +58,7 @@ export default function WishesPage({
     return found
   }, [messages, wishes])
 
-  const all = useMemo(() => (readOnly ? [] : suggestWishes(messages)), [messages, readOnly])
+  const all = useMemo(() => (canSuggest ? suggestWishes(messages) : []), [messages, canSuggest])
   const suggestions = useMemo(() => {
     const handled = new Set([...dismissed, ...wishes.map((wish) => wish.messageKey)])
     return all.filter((item) => !item.keys.some((key) => handled.has(key)))
@@ -59,22 +69,22 @@ export default function WishesPage({
   const done = sorted.filter((wish) => wish.doneOn)
   const doneTotal = wishes.filter((wish) => wish.doneOn).length
 
-  const patch = (id: string, change: Partial<Wish>) => onChange({ wishes: wishes.map((wish) => (wish.id === id ? { ...wish, ...change } : wish)) })
+  const patch = (id: string, change: Extract<ExtrasOp, { op: 'wish.edit' }>['change']) => onChange([{ op: 'wish.edit', id, change }])
   const remove = (wish: Wish) => {
     if (!window.confirm(`从愿望清单里删除「${wish.text}」吗？`)) return
-    // a deleted wish shouldn't come straight back as a suggestion
-    onChange({ wishes: wishes.filter((item) => item.id !== wish.id), ...(wish.messageKey ? { dismissedWishes: [...dismissed, wish.messageKey] } : {}) })
+    onChange([{ op: 'wish.remove', id: wish.id }])
   }
   const add = (event: FormEvent) => {
     event.preventDefault()
     const value = text.trim()
     if (!value) return
-    onChange({ wishes: [...wishes, { id: newWishId(), text: value.slice(0, 60), category, createdAt: new Date().toISOString() }] })
+    onChange([{ op: 'wish.add', wish: { id: newWishId(), text: value.slice(0, 60), category, createdAt: new Date().toISOString() } }])
     setText('')
   }
-  const accept = (item: WishSuggestion) => onChange({
-    wishes: [...wishes, { id: newWishId(), text: item.text, category: item.category, createdAt: new Date().toISOString(), messageKey: item.key }],
-  })
+  const accept = (item: WishSuggestion) => onChange([{
+    op: 'wish.add',
+    wish: { id: newWishId(), text: item.text, category: item.category, createdAt: new Date().toISOString(), messageKey: item.key },
+  }])
 
   const row = (wish: Wish) => {
     const source = wish.messageKey ? sources.get(wish.messageKey) : undefined
@@ -87,7 +97,7 @@ export default function WishesPage({
           aria-checked={Boolean(wish.doneOn)}
           aria-label={wish.doneOn ? `把「${wish.text}」改回未实现` : `「${wish.text}」实现了`}
           disabled={readOnly}
-          onClick={() => patch(wish.id, { doneOn: wish.doneOn ? undefined : toDateString(new Date()) })}
+          onClick={() => patch(wish.id, { doneOn: wish.doneOn ? null : toDateString(new Date()) })}
         >
           {wish.doneOn ? <Check size={14} strokeWidth={3} /> : null}
         </button>
@@ -113,6 +123,7 @@ export default function WishesPage({
                 {categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             )}
+            <span className={`wish-by ${wish.by ?? 'me'}`}>{people[wish.by ?? 'me']} 加的</span>
             {wish.doneOn ? (
               readOnly ? <span>{formatLongDate(wish.doneOn)} 实现</span> : (
                 <label>实现于 <input type="date" value={wish.doneOn} max={toDateString(new Date())} onChange={(event) => { if (event.target.value) patch(wish.id, { doneOn: event.target.value }) }} /></label>
@@ -125,7 +136,7 @@ export default function WishesPage({
             ) : null}
           </div>
         </div>
-        {readOnly ? null : <button type="button" className="icon-danger" aria-label={`删除「${wish.text}」`} onClick={() => remove(wish)}><Trash2 size={14} /></button>}
+        {readOnly || !mayRemoveWish(wish, self) ? null : <button type="button" className="icon-danger" aria-label={`删除「${wish.text}」`} onClick={() => remove(wish)}><Trash2 size={14} /></button>}
       </li>
     )
   }
@@ -143,7 +154,7 @@ export default function WishesPage({
         <PanelHeading
           eyebrow="01 · 清单"
           title={wishes.length ? `还有 ${formatNumber(wishes.length - doneTotal)} 个愿望，已经实现 ${formatNumber(doneTotal)} 个` : '还没有愿望'}
-          description={readOnly ? '这里只能查看。' : '点文字可以改；点圆圈表示实现了，日期可以改成真正那天。'}
+          description={readOnly ? '这里只能查看。' : '两个人都可以加。点文字可以改；点圆圈表示实现了，日期可以改成真正那天。'}
         />
         {readOnly ? null : (
           <form className="wish-add" onSubmit={add}>
@@ -164,10 +175,10 @@ export default function WishesPage({
         ) : null}
         {open.length ? <ul className="wish-list">{open.map(row)}</ul> : null}
         {done.length ? <><h3 className="wish-subtitle">已经实现</h3><ul className="wish-list">{done.map(row)}</ul></> : null}
-        {!sorted.length ? <EmptyState label={readOnly ? '清单还是空的' : wishes.length ? '这个分类里还没有愿望' : '从下面挑几条加进来，或者自己写一个'} /> : null}
+        {!sorted.length ? <EmptyState label={wishes.length ? '这个分类里还没有愿望' : readOnly ? '清单还是空的' : canSuggest ? '从下面挑几条加进来，或者自己写一个' : '写下第一个愿望吧；也可以在聊天回放里把某句话加进来'} /> : null}
       </section>
 
-      {readOnly ? null : (
+      {!canSuggest ? null : (
         <section className="panel wish-panel">
           <PanelHeading
             eyebrow="02 · 聊天里提到过"
@@ -189,7 +200,7 @@ export default function WishesPage({
                     </div>
                   </div>
                   <button type="button" className="secondary-button" onClick={() => accept(item)}><Plus size={14} /> 加入</button>
-                  <button type="button" className="ghost-button" aria-label={`忽略「${item.text}」`} onClick={() => onChange({ dismissedWishes: [...dismissed, ...item.keys] })}><X size={14} /> 忽略</button>
+                  <button type="button" className="ghost-button" aria-label={`忽略「${item.text}」`} onClick={() => onChange([{ op: 'wish.dismiss', keys: item.keys }])}><X size={14} /> 忽略</button>
                 </li>
               ))}
             </ul>

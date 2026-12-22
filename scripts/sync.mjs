@@ -12,35 +12,12 @@
  * Only reads WeChat's files; nothing leaves this computer.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
+import { loadServerModule } from './load-server.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const json = process.argv.includes('--json')
-
-async function loadSync() {
-  const { build } = await import('esbuild')
-  const result = await build({
-    entryPoints: [join(root, 'server', 'archiveSync.ts')],
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    packages: 'external',
-    write: false,
-    logLevel: 'error',
-  })
-  // inside the project, so the bundle's imports (silk-wasm, …) resolve from node_modules
-  const dir = join(root, 'node_modules', '.cache')
-  await mkdir(dir, { recursive: true })
-  const file = join(dir, `vca-sync-${process.pid}.mjs`)
-  await writeFile(file, result.outputFiles[0].text)
-  try {
-    return await import(pathToFileURL(file).href)
-  } finally {
-    await rm(file, { force: true })
-  }
-}
 
 function log(line) {
   const file = join(root, 'local', 'sync.log')
@@ -55,7 +32,7 @@ let result
 try {
   // node_modules has to resolve from the project, so run from its folder
   process.chdir(root)
-  const sync = await loadSync()
+  const sync = await loadServerModule(root, 'archiveSync')
   result = await sync.syncDefaultArchive(root)
   if (existsSync(join(root, 'local'))) sync.writeStatus(result, root)
 } catch (error) {

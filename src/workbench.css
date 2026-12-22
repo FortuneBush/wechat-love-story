@@ -3698,3 +3698,24 @@ button.reply-median {
     flex-basis: 100%;
   }
 }
+
+.wish-by {
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.wish-by.partner {
+  color: var(--coral);
+}
+
+/* touch screens have no hover to reveal these */
+@media (hover: none) {
+  .chat-bookmark,
+  .day-note-add {
+    opacity: 0.6;
+  }
+
+  .chat-bookmark.saved {
+    opacity: 1;
+  }
+}

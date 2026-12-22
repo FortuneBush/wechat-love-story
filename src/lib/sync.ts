@@ -1,6 +1,7 @@
 import type { ArchiveExtras, ChatMessage, Profile, Speaker } from '../types'
 import { sortMessages } from './analytics'
 import { applyParticipantRoles, parseChatFile } from './importer'
+import { normalizeExtras, type ExtrasOp } from './extrasOps'
 import type { ArchiveOrigin } from './snapshot'
 import { fetchChat, fetchSessions, fetchStatus, loadSavedDir } from './wechatBridge'
 
@@ -52,8 +53,24 @@ export async function fetchLatest(origin: ArchiveOrigin): Promise<ChatMessage[]>
 
 export { mergeLatest } from './archive'
 
-/** Saves names, bookmarks, notes and words of the default archive; the messages stay as they are. */
-export async function patchDefaultArchive(change: { profile?: Profile; extras?: ArchiveExtras }) {
+/** Refused by the server (rather than unreachable): sending it again won't help. */
+export class RefusedError extends Error {}
+
+/** Sends changes to bookmarks, notes, wishes or words; the reply is the merged result. */
+export async function sendExtrasOps(ops: ExtrasOp[]) {
+  const response = await fetch('/api/default-archive/changes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ops }),
+  })
+  const body = await response.json().catch(() => null) as { extras?: ArchiveExtras; previousMtime?: number; archiveMtime?: number; error?: string } | null
+  if (response.status >= 400 && response.status < 500 && response.status !== 429) throw new RefusedError(body?.error ?? '这项修改没有被接受')
+  if (!response.ok || !body?.extras) throw new Error(body?.error ?? `保存失败（${response.status}）`)
+  return { extras: normalizeExtras(body.extras), previousMtime: body.previousMtime ?? 0, archiveMtime: body.archiveMtime ?? 0 }
+}
+
+/** Saves the names and days of the default archive. */
+export async function patchDefaultArchive(change: { profile: Profile }) {
   const response = await fetch('/api/default-archive', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -68,8 +85,8 @@ export interface DefaultSyncStatus {
   result?: { status: 'updated' | 'unchanged' | 'skipped' | 'error'; added: number; total: number; message: string }
   /** changes whenever the archive file is rewritten */
   archiveMtime: number
-  /** the share server: visitors can look but not change anything */
-  readOnly?: boolean
+  /** the share server: this page is open on the other person's side */
+  visitor?: boolean
   /** minutes between background syncs, 0 = off */
   autoMinutes: number
   running: boolean

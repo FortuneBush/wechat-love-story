@@ -11,6 +11,10 @@
  * your own domain), or a free SSH tunnel (pinggy / localhost.run, no install needed).
  * Stop with Ctrl+C: the link stops working at once.
  *
+ * The person you share with can add to the archive — wishes, bookmarks, day notes — but not
+ * change names, words or messages, and can only delete wishes they added themselves. Every
+ * change is checked field by field and logged with what it replaced in local/changes.log.
+ *
  * While it runs it also brings the archive up to date with this computer's WeChat every 30
  * minutes (scripts/sync.mjs in a child process; WECHAT_AUTOSYNC_MINUTES, 0 turns it off), so
  * the person you share with always sees the latest chat without you doing anything.
@@ -21,6 +25,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import { loadServerModule } from './load-server.mjs'
 
 const root = process.cwd()
 const distDir = resolve(root, 'dist')
@@ -49,6 +54,10 @@ if (!existsSync(archivePath)) {
   console.error('没有找到 local/default-archive.json，请先运行 npm run set-default')
   process.exit(1)
 }
+
+// only the file handling: this process never loads the code that can read WeChat
+const { archivePaths, ChangeError, changeExtras } = await loadServerModule(root, 'archiveFile')
+const paths = archivePaths(root)
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -104,6 +113,56 @@ function sendFile(req, res, file) {
   res.end(req.method === 'HEAD' ? undefined : body)
 }
 
+function sendJson(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+
+const MAX_CHANGE_BYTES = 64 * 1024
+function readBody(req) {
+  return new Promise((done, reject) => {
+    const chunks = []
+    let size = 0
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > MAX_CHANGE_BYTES) {
+        reject(new ChangeError('一次改得太多了'))
+        req.destroy()
+      } else chunks.push(chunk)
+    })
+    req.on('end', () => done(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+// each change rewrites the whole archive, so nobody gets to do it in a tight loop
+const MAX_CHANGES_PER_MINUTE = 60
+let recentChanges = []
+function tooManyChanges() {
+  const now = Date.now()
+  recentChanges = recentChanges.filter((at) => now - at < 60_000)
+  if (recentChanges.length >= MAX_CHANGES_PER_MINUTE) return true
+  recentChanges.push(now)
+  return false
+}
+
+/** Wishes, bookmarks and notes from the person the archive is shared with. */
+async function handleChange(req, res) {
+  // other sites can't send this: the cookie is SameSite, and JSON needs a preflight we never answer
+  const site = req.headers['sec-fetch-site']
+  if (site && site !== 'same-origin') return sendJson(res, 403, { error: '不能从别的网站修改' })
+  if (!String(req.headers['content-type']).includes('application/json')) return sendJson(res, 400, { error: '只接受 JSON' })
+  if (tooManyChanges()) return sendJson(res, 429, { error: '改得太快了，稍等一下' })
+  try {
+    const { ops } = JSON.parse(await readBody(req)) ?? {}
+    sendJson(res, 200, await changeExtras(paths, ops, 'partner'))
+  } catch (error) {
+    const refused = error instanceof ChangeError || error instanceof SyntaxError
+    if (!refused) console.error(`保存失败：${error instanceof Error ? error.message : error}`)
+    if (!res.headersSent) sendJson(res, refused ? 400 : 500, { error: error instanceof ChangeError ? error.message : '保存失败' })
+  }
+}
+
 const server = createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://share.local')
 
@@ -136,7 +195,11 @@ const server = createServer((req, res) => {
   // lets an open page notice that the archive was updated and reload it
   if (url.pathname === '/api/default-archive/status' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-    return res.end(JSON.stringify({ ...readSyncStatus(), archiveMtime: statSync(archivePath).mtimeMs, autoMinutes: autoSyncMinutes, running: syncing, readOnly: true }))
+    return res.end(JSON.stringify({ ...readSyncStatus(), archiveMtime: statSync(archivePath).mtimeMs, autoMinutes: autoSyncMinutes, running: syncing, visitor: true }))
+  }
+  if (url.pathname === '/api/default-archive/changes' && req.method === 'POST') {
+    void handleChange(req, res)
+    return
   }
   // the WeChat extractor is never available here
   if (url.pathname.startsWith('/api/')) {
