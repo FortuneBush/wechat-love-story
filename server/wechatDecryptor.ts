@@ -10,7 +10,7 @@
  */
 import { execFile } from 'node:child_process'
 import { createDecipheriv } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -265,14 +265,89 @@ export function mediaDbFiles(dbStorage: string): string[] {
 }
 
 /**
+ * Swaps a finished file into place. The share server, the dev server and a manual sync share
+ * this cache, and one may be reading a database while another refreshes it: writing over it
+ * directly hands the reader half a file ("disk I/O error"). Windows refuses the swap while the
+ * old file is open, so wait for the reader to finish; false when it never does.
+ */
+function replaceFile(file: string, data: Buffer | string) {
+  const temp = `${file}.${process.pid}.tmp`
+  writeFileSync(temp, data)
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    try {
+      renameSync(temp, file)
+      return true
+    } catch {
+      pause(200)
+    }
+  }
+  unlinkSync(temp)
+  return false
+}
+
+const pauseCell = new Int32Array(new SharedArrayBuffer(4))
+/** Decrypting is synchronous, so waiting for another process is too. */
+function pause(ms: number) {
+  Atomics.wait(pauseCell, 0, 0, ms)
+}
+
+function isRunning(pid: number) {
+  try {
+    process.kill(pid, 0) // signal 0 only asks whether the process exists
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/**
+ * One process decrypts at a time. The databases are over a gigabyte together: two refreshing
+ * them at once can run out of memory, for the same result. Whoever waited then finds the files
+ * up to date and just uses them.
+ */
+function withDecryptLock<T>(work: () => T): T {
+  const lock = join(CACHE_DIR, '.lock')
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      writeFileSync(lock, String(process.pid), { flag: 'wx' })
+      break
+    } catch {
+      try {
+        const owner = Number(readFileSync(lock, 'utf8'))
+        // left behind by a process that crashed or was stopped
+        if (owner ? !isRunning(owner) : Date.now() - statSync(lock).mtimeMs > 5000) unlinkSync(lock)
+      } catch {
+        // released in the meantime
+      }
+      if (attempt > 600) throw new Error('另一个程序正在解密微信数据库，请稍后再试')
+      pause(300)
+    }
+  }
+  try {
+    return work()
+  } finally {
+    try {
+      unlinkSync(lock)
+    } catch {
+      // already gone
+    }
+  }
+}
+
+/**
  * Decrypts the chat databases from `dbStorage` into the local cache, skipping files
  * whose source is unchanged since last run. Returns the cache dir (a decrypted layout).
  * `only` limits it to some files (relative paths), e.g. the voice databases.
  */
 export function ensureDecryptedDir(dbStorage: string, keyMap: KeyMap, only?: string[]): DecryptStatus {
   mkdirSync(CACHE_DIR, { recursive: true })
+  return withDecryptLock(() => refreshCache(dbStorage, keyMap, only))
+}
+
+function refreshCache(dbStorage: string, keyMap: KeyMap, only?: string[]): DecryptStatus {
   const manifestPath = join(CACHE_DIR, '.manifest.json')
   const manifest = (readJsonSafe(manifestPath) as Manifest | null) ?? {}
+  const updated: Manifest = {}
   const status: DecryptStatus = { dir: CACHE_DIR, decrypted: 0, reused: 0, missingKey: [], failed: [], decryptedAt: new Date().toISOString() }
 
   for (const rel of only ?? dbFilesToDecrypt(dbStorage)) {
@@ -301,11 +376,15 @@ export function ensureDecryptedDir(dbStorage: string, keyMap: KeyMap, only?: str
       continue
     }
     mkdirSync(dirname(dst), { recursive: true })
-    writeFileSync(dst, plain)
-    manifest[rel] = { mtimeMs: stat.mtimeMs, size: stat.size }
+    if (!replaceFile(dst, plain)) {
+      // still in use: the previous copy is complete, just older; the next run tries again
+      status.failed.push(rel)
+      continue
+    }
+    updated[rel] = { mtimeMs: stat.mtimeMs, size: stat.size }
     status.decrypted += 1
   }
 
-  writeFileSync(manifestPath, JSON.stringify(manifest))
+  if (status.decrypted) replaceFile(manifestPath, JSON.stringify({ ...manifest, ...updated }))
   return status
 }
