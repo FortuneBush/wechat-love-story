@@ -1,0 +1,291 @@
+/* Phones and small tablets: a tab bar under the thumb instead of the sidebar, and one slim
+   line at the top. Loaded last, so it can settle what the other files set for narrow screens. */
+
+.mobile-nav {
+  display: none;
+}
+
+@media (max-width: 940px) {
+  .app-shell:not(.print-mode) .sidebar {
+    display: none;
+  }
+
+  .app-shell:not(.print-mode) .main-content {
+    padding-bottom: calc(66px + env(safe-area-inset-bottom));
+    border-top: 0;
+  }
+
+  .mobile-nav {
+    display: block;
+  }
+
+  .mobile-tabs {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 14;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: rgba(251, 252, 249, 0.96);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(10px);
+  }
+
+  .mobile-tabs button {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 3px;
+    min-height: 58px;
+    padding: 0;
+    color: var(--muted-strong);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  .mobile-tabs button.active {
+    color: var(--teal);
+  }
+
+  .mobile-sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 13;
+    display: flex;
+    align-items: flex-end;
+    background: rgba(20, 28, 24, 0.42);
+  }
+
+  .mobile-sheet {
+    width: 100%;
+    max-height: 80vh;
+    overflow-y: auto;
+    padding: 18px 16px calc(76px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-radius: 18px 18px 0 0;
+  }
+
+  .mobile-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+
+  .mobile-sheet-head div {
+    display: grid;
+    gap: 2px;
+  }
+
+  .mobile-sheet-head strong {
+    font-size: 16px;
+  }
+
+  .mobile-sheet-head span {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .mobile-sheet-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 8px;
+  }
+
+  .mobile-sheet-grid button {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 7px;
+    min-height: 76px;
+    padding: 6px 4px;
+    color: var(--muted-strong);
+    background: var(--surface-strong);
+    border: 1px solid var(--line-soft);
+    border-radius: 12px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .mobile-sheet-grid button.active {
+    color: var(--teal);
+    background: var(--teal-soft);
+    border-color: #c3ddd4;
+  }
+
+  .mobile-sheet-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .mobile-sheet-actions .ghost-button {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  /* one slim line: where you are, and the card */
+  .topbar {
+    align-items: center;
+    flex-direction: row;
+    min-height: 52px;
+    gap: 10px;
+    padding: calc(6px + env(safe-area-inset-top)) 16px 6px;
+  }
+
+  .topbar .breadcrumbs > span,
+  .topbar .topbar-actions .icon-button,
+  .topbar .topbar-actions .secondary-button,
+  .topbar .topbar-back-button,
+  .topbar .topbar-import {
+    display: none;
+  }
+
+  .topbar .breadcrumbs strong {
+    font-size: 15px;
+  }
+
+  .topbar-actions {
+    width: auto;
+    margin-left: auto;
+  }
+
+  .page-content {
+    padding-top: 18px;
+  }
+
+  .toast {
+    bottom: calc(74px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 680px) {
+  /* iOS zooms into any field with smaller text */
+  input:not([type='checkbox']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .hero-section {
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .hero-copy p {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 420px) {
+  /* headings stack here, so a width basis would turn into a tall blank */
+  .panel-heading > div:first-child {
+    flex: 0 1 auto;
+  }
+}
+
+@media (max-width: 940px) {
+  /* replay: a search box and a row of shortcuts, then the chat itself */
+  .replay-layout {
+    gap: 12px;
+  }
+
+  .replay-tools {
+    padding: 14px;
+  }
+
+  .replay-page > .hero-section,
+  .replay-stats,
+  .replay-tool-label {
+    display: none;
+  }
+
+  .replay-tool-group {
+    margin-top: 10px;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .chat-scroll {
+    height: calc(100dvh - 150px);
+    min-height: 380px;
+  }
+
+  .chat-bookmark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .day-note-add {
+    min-height: 30px;
+    font-size: 11px;
+  }
+
+  .wish-check {
+    width: 30px;
+    height: 30px;
+  }
+
+  .icon-danger {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+@media (hover: none), (max-width: 940px) {
+  /* out of the way (and out of reach of a stray thumb) until the message is tapped */
+  .chat-line:not(.touched) .chat-bookmark:not(.saved),
+  .chat-line:not(.touched) .chat-time {
+    display: none;
+  }
+
+  /* then on their own line, so the message itself doesn't jump */
+  .chat-line.touched .chat-bubble-wrap {
+    flex-wrap: wrap;
+  }
+
+  .chat-line.touched .chat-bookmark {
+    width: 40px;
+    height: 36px;
+    color: var(--muted-strong);
+    background: var(--surface-strong);
+    border: 1px solid var(--line);
+  }
+
+  .chat-line.touched .chat-time {
+    align-self: center;
+    font-size: 11px;
+  }
+
+  .chat-bubble {
+    cursor: pointer;
+  }
+}
+
+@media (max-width: 940px) {
+  .favorites-toggle {
+    margin-top: 0;
+  }
+
+  .replay-lists {
+    margin-top: 10px;
+  }
+
+  .replay-tools .chart-switcher {
+    margin-top: 10px;
+  }
+
+  .message-thread,
+  .message-thread.mine {
+    margin-right: 0;
+    margin-left: 0;
+  }
+}

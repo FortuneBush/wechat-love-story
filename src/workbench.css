@@ -711,7 +711,7 @@ button.moment-row:hover .moment-content p {
   transition: opacity 0.15s ease, color 0.15s ease;
 }
 
-.chat-day:hover .day-note-add,
+.day-extras:hover .day-note-add,
 .day-note-add:focus-visible {
   opacity: 1;
 }
@@ -3708,14 +3708,134 @@ button.reply-median {
   color: var(--coral);
 }
 
-/* touch screens have no hover to reveal these */
-@media (hover: none) {
-  .chat-bookmark,
-  .day-note-add {
-    opacity: 0.6;
-  }
+/* a tap shows what hovering shows; the day's buttons have nothing to tap first */
+.chat-line.touched .chat-bookmark,
+.chat-line.touched .chat-time,
+.day-note-add.shown {
+  opacity: 1;
+}
 
-  .chat-bookmark.saved {
-    opacity: 1;
+@media (hover: none) {
+  .day-note-add {
+    opacity: 0.75;
   }
+}
+
+.day-extras {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.day-extras:hover .day-note-add {
+  opacity: 1;
+}
+
+.day-note small {
+  color: #a58a4a;
+}
+
+.replay-lists {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* comments */
+.message-thread {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  margin: 5px 0 8px 38px;
+}
+
+.message-thread.mine {
+  align-items: flex-end;
+  margin: 5px 38px 8px 0;
+}
+
+.thread {
+  display: grid;
+  gap: 6px;
+  width: min(420px, 100%);
+}
+
+.thread-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 11px;
+  background: #f1f7f4;
+  border: 1px solid #d5e7df;
+  border-radius: 10px;
+  color: var(--teal);
+  font-size: 12px;
+}
+
+.thread-item.partner {
+  color: var(--coral);
+  background: #fbf1ed;
+  border-color: #f0d9d1;
+}
+
+.thread-item > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.thread-item > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.thread-item time {
+  margin-left: 7px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.thread-item p {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.thread-remove {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.thread-form {
+  display: grid;
+  gap: 6px;
+}
+
+.thread-form textarea {
+  padding: 8px 10px;
+  color: var(--ink);
+  background: var(--surface-strong);
+  border: 1px solid #a9c9bd;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.thread-form > div {
+  display: flex;
+  gap: 6px;
 }

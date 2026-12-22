@@ -27,6 +27,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ImportWorkspace from './components/ImportWorkspace'
+import MobileNav from './components/MobileNav'
 import ShareCardDialog from './components/ShareCardDialog'
 import { usePointerGlow, useScrollReveal, useScrolled } from './components/motion'
 import { demoProfile, getDemoMessages } from './data/demo'
@@ -305,6 +306,10 @@ function App() {
   /** This page is open through the share link: whoever is here is the other person. */
   const visitor = isDefault && Boolean(autoStatus?.visitor)
   const self: Speaker = visitor ? 'partner' : 'me'
+  /** Known to be the person the archive belongs to (or a page with no server behind it). */
+  const owner = !isDefault || (autoStatus !== null && !visitor)
+  // through the share link there is nothing to import, no settings to save and no photos to read
+  const navItems = visibleNav().filter((item) => owner || (item.group === 'analysis' && item.id !== 'photos'))
 
   const saveProfile = useCallback((next: Profile) => {
     if (activeId === 'default' && defaultArchive.current) {
@@ -631,6 +636,12 @@ function App() {
     changeExtras([{ op: 'wish.add', wish: wishFromMessage(message) }])
     showToast('已加入愿望清单，可以在那里改文字和分类')
   }, [extras, changeExtras, showToast])
+
+  const addComment = useCallback((on: string, text: string) => {
+    const id = `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    changeExtras([{ op: 'comment.add', comment: { id, on, text, by: self, at: new Date().toISOString() } }])
+    showToast(isDefault ? `留言已保存，${self === 'me' ? profile.partnerName : profile.myName} 打开时会看到` : '留言已保存')
+  }, [changeExtras, isDefault, profile.myName, profile.partnerName, self, showToast])
 
   const saveNote = useCallback((date: string, text: string, was: string) => {
     changeExtras([{ op: 'note', date, text, was }])
@@ -962,7 +973,7 @@ function App() {
             firstDate={messages[0]?.date ?? ''}
             totalMessages={messages.length}
             onOpenReplay={openReplay}
-            onEditProfile={snapshot ? undefined : () => setView('settings')}
+            onEditProfile={snapshot || !owner ? undefined : () => setView('settings')}
             festivals={festivals}
             lastDate={messages[messages.length - 1]?.date}
           />
@@ -1055,6 +1066,12 @@ function App() {
             onToggleBookmark={readOnly ? undefined : toggleBookmark}
             onSaveNote={readOnly ? undefined : saveNote}
             onAddWish={readOnly ? undefined : addWish}
+            comments={extras.comments}
+            people={{ me: profile.myName, partner: profile.partnerName }}
+            self={self}
+            noteBy={extras.noteBy}
+            onAddComment={readOnly ? undefined : addComment}
+            onRemoveComment={readOnly ? undefined : (id) => changeExtras([{ op: 'comment.remove', id }])}
             voiceSource={syncTarget ? (message) => voiceUrl(syncTarget.username, message.ts) : undefined}
           />
         )
@@ -1077,6 +1094,13 @@ function App() {
     }
   }
 
+  const openYearbook = () => {
+    const year = storyYear ?? years[0]
+    if (!year) return
+    setYearbookYear(year)
+    setView('yearbook')
+    window.history.replaceState(null, '', `#/yearbook?year=${year}`)
+  }
   const exitStory = useCallback(() => setView('overview'), [setView])
   const openShare = useCallback(() => setShareOpen(true), [])
 
@@ -1101,10 +1125,10 @@ function App() {
         <div className="couple-switcher">
           <button
             type="button"
-            className={`couple-card ${snapshot ? 'static' : ''}`}
-            aria-haspopup={snapshot ? undefined : 'menu'}
-            aria-expanded={snapshot ? undefined : switcherOpen}
-            onClick={() => { if (!snapshot) setSwitcherOpen((open) => !open) }}
+            className={`couple-card ${snapshot || !owner ? 'static' : ''}`}
+            aria-haspopup={snapshot || !owner ? undefined : 'menu'}
+            aria-expanded={snapshot || !owner ? undefined : switcherOpen}
+            onClick={() => { if (!snapshot && owner) setSwitcherOpen((open) => !open) }}
           >
             <div className="couple-avatars" aria-hidden="true">
               <span className="avatar-me">{viewProfile.myName.slice(0, 1)}</span>
@@ -1114,7 +1138,7 @@ function App() {
               <strong>{viewProfile.myName} & {viewProfile.partnerName}</strong>
               <small>{profile.anniversary ? `${togetherWord(profile)}第 ${formatNumber(togetherDays)} 天` : `认识第 ${formatNumber(togetherDays)} 天`}</small>
             </div>
-            {snapshot ? null : <ChevronsUpDown size={15} className="couple-caret" aria-hidden="true" />}
+            {snapshot || !owner ? null : <ChevronsUpDown size={15} className="couple-caret" aria-hidden="true" />}
           </button>
           <button
             type="button"
@@ -1152,14 +1176,14 @@ function App() {
 
         <nav className="sidebar-nav" aria-label="分析导航">
           <div className="nav-group-label">工作台</div>
-          {visibleNav().filter((item) => item.group === 'analysis').map(({ id, label, icon: Icon }) => (
+          {navItems.filter((item) => item.group === 'analysis').map(({ id, label, icon: Icon }) => (
             <button key={id} className={`nav-item ${view === id ? 'active' : ''}`} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
               <Icon size={17} strokeWidth={2.1} aria-hidden="true" />
               <span>{label}</span>
             </button>
           ))}
-          {snapshot ? null : <div className="nav-group-label nav-group-spaced">管理</div>}
-          {visibleNav().filter((item) => item.group === 'manage').map(({ id, label, icon: Icon }) => (
+          {navItems.some((item) => item.group === 'manage') ? <div className="nav-group-label nav-group-spaced">管理</div> : null}
+          {navItems.filter((item) => item.group === 'manage').map(({ id, label, icon: Icon }) => (
             <button key={id} className={`nav-item ${view === id ? 'active' : ''}`} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
               <Icon size={17} strokeWidth={2.1} aria-hidden="true" />
               <span>{label}</span>
@@ -1223,12 +1247,7 @@ function App() {
                 <button
                   className="icon-button"
                   type="button"
-                  onClick={() => {
-                    const year = storyYear ?? years[0]
-                    setYearbookYear(year)
-                    setView('yearbook')
-                    window.history.replaceState(null, '', `#/yearbook?year=${year}`)
-                  }}
+                  onClick={openYearbook}
                   disabled={!years.length}
                   aria-label="生成年鉴"
                   data-tooltip={`生成 ${storyYear ?? years[0] ?? ''} 年鉴（可打印 / 存为 PDF）`}
@@ -1238,8 +1257,8 @@ function App() {
                 <button className="icon-button" type="button" onClick={handleExport} aria-label="导出分析报告" data-tooltip="导出分析报告 JSON">
                   <Download size={17} aria-hidden="true" />
                 </button>
-                {snapshot ? null : (
-                  <button className="primary-button" type="button" onClick={() => setView('import')}>
+                {snapshot || !owner ? null : (
+                  <button className="primary-button topbar-import" type="button" onClick={() => setView('import')}>
                     <Upload size={16} aria-hidden="true" />
                     导入聊天
                   </button>
@@ -1266,6 +1285,21 @@ function App() {
           <span>关系档案 · v0.2.0</span>
         </footer>
       </main>
+
+      {view === 'print' || view === 'yearbook' || view === 'story' ? null : (
+        <MobileNav
+          items={navItems}
+          view={view}
+          names={`${viewProfile.myName} & ${viewProfile.partnerName}`}
+          caption={`${profile.anniversary ? togetherWord(profile) : '认识'}第 ${formatNumber(togetherDays)} 天 · ${formatNumber(messages.length)} 条消息`}
+          perspective={swapped ? `换回 ${profile.myName} 的视角` : `换成 ${profile.partnerName} 的视角`}
+          onNavigate={setView}
+          onSwapPerspective={() => setSwapped((value) => !value)}
+          onShareCard={openShare}
+          onYearbook={openYearbook}
+          sync={syncTarget ? { busy: syncing, onSync: () => void runSync(syncTarget, false) } : undefined}
+        />
+      )}
 
       {view === 'story' ? (
         <StoryPage

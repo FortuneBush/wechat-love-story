@@ -7,6 +7,7 @@ import './styles.css'
 import './workbench.css'
 import './motion.css'
 import './story.css'
+import './mobile.css'
 
 /** An encrypted snapshot shows the password screen first; everything else goes straight to the app. */
 function Root() {

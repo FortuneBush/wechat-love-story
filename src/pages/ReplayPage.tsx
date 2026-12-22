@@ -1,10 +1,11 @@
-import { ArrowDownToLine, ArrowLeft, ArrowUpToLine, Bookmark, CalendarSearch, ListPlus, LoaderCircle, MessagesSquare, NotebookPen, Pause, Play, Search, Shuffle, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowUpToLine, Bookmark, CalendarSearch, ListPlus, LoaderCircle, MessageCircleMore, MessagesSquare, NotebookPen, Pause, Play, Search, Shuffle, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EmptyState, PageIntro, Segmented } from '../components/ui'
+import Thread from '../components/Thread'
 import { messageKey } from '../lib/archive'
 import { formatLongDate, formatNumber } from '../lib/format'
 import { weekdayLabel } from '../lib/time'
-import type { ChatMessage, Profile, Speaker } from '../types'
+import type { ArchiveComment, ChatMessage, Profile, Speaker } from '../types'
 
 export interface ReplayTarget {
   messageId?: string
@@ -36,7 +37,7 @@ function highlight(text: string, query: string): ReactNode {
 }
 
 /** A day's note: shown under the date, editable in place. */
-function DayNote({ date, note, readOnly, onSave }: { date: string; note?: string; readOnly?: boolean; onSave?: (date: string, text: string, was: string) => void }) {
+function DayNote({ date, note, author, readOnly, onSave }: { date: string; note?: string; author?: string; readOnly?: boolean; onSave?: (date: string, text: string, was: string) => void }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(note ?? '')
   // the note as it was when editing began: the other person may change it while this one types
@@ -68,7 +69,7 @@ function DayNote({ date, note, readOnly, onSave }: { date: string; note?: string
     return (
       <div className="day-note">
         <NotebookPen size={13} aria-hidden="true" />
-        <p>{note}</p>
+        <p>{note}{author ? <small> —— {author}</small> : null}</p>
         {!readOnly && onSave ? <button type="button" className="text-button" onClick={edit}>编辑</button> : null}
       </div>
     )
@@ -88,6 +89,12 @@ export default function ReplayPage({
   onToggleBookmark,
   onSaveNote,
   onAddWish,
+  comments,
+  people,
+  self,
+  onAddComment,
+  onRemoveComment,
+  noteBy,
   voiceSource,
 }: {
   messages: ChatMessage[]
@@ -103,6 +110,16 @@ export default function ReplayPage({
   onSaveNote?: (date: string, text: string, was: string) => void
   /** puts a text message on the wish list */
   onAddWish?: (message: ChatMessage) => void
+  comments: ArchiveComment[]
+  /** the two names by who they really are, whichever perspective the page is in */
+  people: { me: string; partner: string }
+  /** who is looking at this page */
+  self: Speaker
+  /** `on` is a message key or `day:YYYY-MM-DD` */
+  onAddComment?: (on: string, text: string) => void
+  onRemoveComment?: (id: string) => void
+  /** who last wrote each day's note */
+  noteBy?: Record<string, Speaker>
   /** where a voice message can be played from; absent when the chat isn't on this computer */
   voiceSource?: (message: ChatMessage) => string
 }) {
@@ -127,7 +144,28 @@ export default function ReplayPage({
     void player.play().catch(() => setVoice({ id: message.id, state: 'error' }))
   }
   const bookmarked = useMemo(() => new Set(bookmarks ?? []), [bookmarks])
-  const [favorites, setFavorites] = useState(false)
+  /** Instead of the chat: only what was bookmarked, or only what has comments. */
+  const [list, setList] = useState<'favorites' | 'comments' | null>(null)
+  /** The message whose buttons are showing: a tap does on a phone what hovering does with a mouse. */
+  const [touchedId, setTouchedId] = useState<string | null>(null)
+  /** What a comment is being written on (see ArchiveComment.on). */
+  const [writingOn, setWritingOn] = useState<string | null>(null)
+  const threads = useMemo(() => {
+    const map = new Map<string, ArchiveComment[]>()
+    comments.forEach((comment) => map.set(comment.on, [...(map.get(comment.on) ?? []), comment]))
+    return map
+  }, [comments])
+  const thread = (on: string) => (
+    <Thread
+      comments={threads.get(on) ?? []}
+      people={people}
+      self={self}
+      writing={writingOn === on}
+      onAdd={onAddComment ? (text) => onAddComment(on, text) : undefined}
+      onRemove={onRemoveComment}
+      onClose={() => setWritingOn(null)}
+    />
+  )
   const names = { me: profile.myName, partner: profile.partnerName }
   const [window_, setWindow] = useState(() => ({ start: Math.max(0, messages.length - PAGE), end: messages.length }))
   const [highlightId, setHighlightId] = useState<string | null>(null)
@@ -183,8 +221,16 @@ export default function ReplayPage({
   }, [messages])
 
   const results = useMemo(() => {
-    if (favorites) {
-      const matched = messages.filter((message) => bookmarked.has(messageKey(message)))
+    if (list) {
+      const seenDays = new Set<string>()
+      const matched = messages.filter((message) => {
+        if (list === 'favorites') return bookmarked.has(messageKey(message))
+        // a day's comments are listed by its first message
+        const day = `day:${message.date}`
+        const first = threads.has(day) && !seenDays.has(day)
+        if (first) seenDays.add(day)
+        return first || threads.has(messageKey(message))
+      })
       return { total: matched.length, mine: matched.filter((message) => message.speaker === 'me').length, items: [...matched].reverse() }
     }
     const needle = query.trim().toLowerCase()
@@ -197,7 +243,7 @@ export default function ReplayPage({
       mine: matched.filter((message) => message.speaker === 'me').length,
       items: matched.slice(-MAX_RESULTS).reverse(),
     }
-  }, [messages, query, speaker, favorites, bookmarked])
+  }, [messages, query, speaker, list, bookmarked, threads])
 
   const visible = messages.slice(window_.start, window_.end)
   const showResults = Boolean(results) && !contextMode
@@ -240,7 +286,7 @@ export default function ReplayPage({
   }
 
   return (
-    <div className="page-content">
+    <div className="page-content replay-page">
       <PageIntro
         eyebrow="聊天回放"
         icon={MessagesSquare}
@@ -258,29 +304,41 @@ export default function ReplayPage({
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value)
-                setFavorites(false)
+                setList(null)
                 setContextMode(false)
               }}
             />
             {query ? <button type="button" aria-label="清空搜索" onClick={() => { setQuery(''); setContextMode(false) }}><X size={14} /></button> : null}
           </label>
-          <Segmented
+          {query ? <Segmented
             label="按发送者筛选搜索结果"
             value={speaker}
             onChange={setSpeaker}
             options={[{ value: 'all', label: '全部' }, { value: 'me', label: names.me }, { value: 'partner', label: names.partner }]}
-          />
+          /> : null}
 
-          <button
-            type="button"
-            className={`favorites-toggle ${favorites ? 'active' : ''}`}
-            aria-pressed={favorites}
-            onClick={() => { setFavorites((value) => !value); setContextMode(false) }}
-          >
-            <Bookmark size={14} fill={favorites ? 'currentColor' : 'none'} aria-hidden="true" />
-            {favorites ? '正在看收藏' : '我们的收藏'}
-            <span>{formatNumber(bookmarked.size)}</span>
-          </button>
+          <div className="replay-lists">
+            <button
+              type="button"
+              className={`favorites-toggle ${list === 'favorites' ? 'active' : ''}`}
+              aria-pressed={list === 'favorites'}
+              onClick={() => { setList((value) => (value === 'favorites' ? null : 'favorites')); setContextMode(false) }}
+            >
+              <Bookmark size={14} fill={list === 'favorites' ? 'currentColor' : 'none'} aria-hidden="true" />
+              收藏
+              <span>{formatNumber(bookmarked.size)}</span>
+            </button>
+            <button
+              type="button"
+              className={`favorites-toggle ${list === 'comments' ? 'active' : ''}`}
+              aria-pressed={list === 'comments'}
+              onClick={() => { setList((value) => (value === 'comments' ? null : 'comments')); setContextMode(false) }}
+            >
+              <MessageCircleMore size={14} aria-hidden="true" />
+              留言
+              <span>{formatNumber(comments.length)}</span>
+            </button>
+          </div>
 
           <div className="replay-tool-group">
             <span className="replay-tool-label"><CalendarSearch size={14} /> 跳到某一天</span>
@@ -315,7 +373,7 @@ export default function ReplayPage({
           {showResults && results ? (
             <div className="replay-results">
               <div className="replay-results-head">
-                <strong>{favorites ? `收藏了 ${formatNumber(results.total)} 条消息` : `找到 ${formatNumber(results.total)} 条包含「${query.trim()}」的消息`}</strong>
+                <strong>{list === 'favorites' ? `收藏了 ${formatNumber(results.total)} 条消息` : list === 'comments' ? `${formatNumber(results.total)} 处有留言` : `找到 ${formatNumber(results.total)} 条包含「${query.trim()}」的消息`}</strong>
                 <span>{results.total > MAX_RESULTS ? `显示最近 ${MAX_RESULTS} 条，` : ''}点击可查看上下文</span>
               </div>
               {results.items.length ? results.items.map((message) => (
@@ -332,13 +390,13 @@ export default function ReplayPage({
                   <span className="result-text">{highlight(message.content, query.trim())}</span>
                   <span className="result-time">{message.date} {message.time}</span>
                 </button>
-              )) : <EmptyState label={favorites ? '还没有收藏。在聊天里把鼠标移到消息上，点书签图标收藏' : '没有找到匹配的消息，换个词试试'} />}
+              )) : <EmptyState label={list === 'favorites' ? '还没有收藏。在聊天里点一下消息，再点书签图标' : list === 'comments' ? '还没有留言。在聊天里点一下消息，再点留言图标' : '没有找到匹配的消息，换个词试试'} />}
             </div>
           ) : (
             <>
               {results ? (
                 <button type="button" className="text-button replay-back" onClick={() => setContextMode(false)}>
-                  <ArrowLeft size={14} /> {favorites ? '返回收藏' : '返回搜索结果'}
+                  <ArrowLeft size={14} /> {list === 'favorites' ? '返回收藏' : list === 'comments' ? '返回留言' : '返回搜索结果'}
                 </button>
               ) : null}
               <div className="chat-scroll" ref={listRef}>
@@ -352,18 +410,24 @@ export default function ReplayPage({
                   return (
                     <Fragment key={message.id}>
                       {newDay ? (
-                        <div className="chat-day">
-                          <span>{formatLongDate(message.date)} · {weekdayLabel(message.date)}</span>
-                          <DayNote date={message.date} note={notes?.[message.date]} readOnly={readOnly} onSave={onSaveNote} />
-                        </div>
+                        <>
+                          <div className="chat-day"><span>{formatLongDate(message.date)} · {weekdayLabel(message.date)}</span></div>
+                          <div className="day-extras">
+                            <DayNote date={message.date} note={notes?.[message.date]} author={noteBy?.[message.date] ? people[noteBy[message.date]] : undefined} readOnly={readOnly} onSave={onSaveNote} />
+                            {!readOnly && onAddComment && writingOn !== `day:${message.date}` ? (
+                              <button type="button" className={`day-note-add ${threads.has(`day:${message.date}`) ? 'shown' : ''}`} onClick={() => setWritingOn(`day:${message.date}`)}><MessageCircleMore size={12} /> {threads.has(`day:${message.date}`) ? '回复' : '给这天留言'}</button>
+                            ) : null}
+                            {thread(`day:${message.date}`)}
+                          </div>
+                        </>
                       ) : null}
                       <div
                         data-id={message.id}
-                        className={`chat-line ${message.speaker === 'me' ? 'mine' : 'partner'} ${sameSender ? 'grouped' : ''} ${highlightId === message.id ? 'highlighted' : ''}`}
+                        className={`chat-line ${message.speaker === 'me' ? 'mine' : 'partner'} ${sameSender ? 'grouped' : ''} ${highlightId === message.id ? 'highlighted' : ''} ${touchedId === message.id ? 'touched' : ''}`}
                       >
                         {!sameSender ? <span className="chat-avatar">{names[message.speaker].slice(0, 1)}</span> : <span className="chat-avatar spacer" />}
                         <div className="chat-bubble-wrap">
-                          <div className={`chat-bubble type-${message.type}`}>
+                          <div className={`chat-bubble type-${message.type}`} onClick={() => setTouchedId((id) => (id === message.id ? null : message.id))}>
                             {message.type === 'voice' && voiceSource ? (
                               <button
                                 type="button"
@@ -400,8 +464,19 @@ export default function ReplayPage({
                               <ListPlus size={14} />
                             </button>
                           ) : null}
+                          {!readOnly && onAddComment ? (
+                            <button type="button" className="chat-bookmark" aria-label="给这条消息留言" title="留言：对方打开时会看到" onClick={() => setWritingOn(messageKey(message))}>
+                              <MessageCircleMore size={14} />
+                            </button>
+                          ) : null}
                         </div>
                       </div>
+                      {threads.has(messageKey(message)) || writingOn === messageKey(message) ? (
+                        <div className={`message-thread ${message.speaker === 'me' ? 'mine' : 'partner'}`}>
+                          {thread(messageKey(message))}
+                          {!readOnly && onAddComment && writingOn !== messageKey(message) ? <button type="button" className="day-note-add shown" onClick={() => setWritingOn(messageKey(message))}>回复</button> : null}
+                        </div>
+                      ) : null}
                     </Fragment>
                   )
                 })}

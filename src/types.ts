@@ -64,12 +64,26 @@ export interface Wish {
   messageKey?: string
 }
 
+/** Something one of them wrote about a message or a day, for the other to find. */
+export interface ArchiveComment {
+  id: string
+  /** a message key (see messageKey), or `day:YYYY-MM-DD` */
+  on: string
+  text: string
+  by: Speaker
+  /** ISO time */
+  at: string
+}
+
 /** What the people add to an archive themselves; travels with it into snapshots. */
 export interface ArchiveExtras {
   /** message keys (see messageKey) */
   bookmarks: string[]
   /** YYYY-MM-DD → a note about that day */
   notes: Record<string, string>
+  /** who last wrote each note; missing on the oldest ones */
+  noteBy: Record<string, Speaker>
+  comments: ArchiveComment[]
   dictionary: Dictionary
   wishes: Wish[]
   /** keys of messages that were suggested as wishes and turned down */

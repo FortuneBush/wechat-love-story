@@ -102,6 +102,7 @@ export interface ChangeResult {
 /** What a change is about to replace, for the log. */
 function before(extras: ArchiveExtras, change: ExtrasOp) {
   if (change.op === 'wish.edit' || change.op === 'wish.remove') return extras.wishes.find((wish) => wish.id === change.id)
+  if (change.op === 'comment.remove') return extras.comments.find((comment) => comment.id === change.id)
   if (change.op === 'note') return extras.notes[change.date]
   if (change.op === 'bookmark') return extras.bookmarks.includes(change.key)
   if (change.op === 'dictionary') return extras.dictionary

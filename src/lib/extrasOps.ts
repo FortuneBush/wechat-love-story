@@ -1,4 +1,4 @@
-import type { ArchiveExtras, Dictionary, Speaker, Wish, WishCategory } from '../types'
+import type { ArchiveComment, ArchiveExtras, Dictionary, Speaker, Wish, WishCategory } from '../types'
 
 /**
  * Changes to what the people add to an archive (bookmarks, notes, wishes, words), as small
@@ -17,9 +17,11 @@ export type ExtrasOp =
   | { op: 'bookmark'; key: string; on: boolean }
   /** `was` is the note the writer saw, to notice that the other one changed it meanwhile */
   | { op: 'note'; date: string; text: string; was: string }
+  | { op: 'comment.add'; comment: ArchiveComment }
+  | { op: 'comment.remove'; id: string }
   | { op: 'dictionary'; dictionary: Dictionary }
 
-export const emptyExtras = (): ArchiveExtras => ({ bookmarks: [], notes: {}, dictionary: { phrases: [], firsts: [], stopwords: [] }, wishes: [], dismissedWishes: [] })
+export const emptyExtras = (): ArchiveExtras => ({ bookmarks: [], notes: {}, noteBy: {}, comments: [], dictionary: { phrases: [], firsts: [], stopwords: [] }, wishes: [], dismissedWishes: [] })
 
 /** Fills in fields older archives and snapshots don't have. */
 export function normalizeExtras(extras?: Partial<ArchiveExtras> | null): ArchiveExtras {
@@ -27,6 +29,8 @@ export function normalizeExtras(extras?: Partial<ArchiveExtras> | null): Archive
   return {
     bookmarks: Array.isArray(extras?.bookmarks) ? extras.bookmarks : base.bookmarks,
     notes: extras?.notes && typeof extras.notes === 'object' ? extras.notes : base.notes,
+    noteBy: extras?.noteBy && typeof extras.noteBy === 'object' ? extras.noteBy : base.noteBy,
+    comments: Array.isArray(extras?.comments) ? extras.comments : base.comments,
     dictionary: {
       phrases: extras?.dictionary?.phrases ?? [],
       firsts: extras?.dictionary?.firsts ?? [],
@@ -87,10 +91,22 @@ function applyOne(extras: ArchiveExtras, change: ExtrasOp, by: Speaker): Archive
       const notes = { ...extras.notes }
       // the other one wrote something since: keep both rather than lose theirs
       const text = current && current !== change.was ? (change.text ? `${current}\n${change.text}` : current) : change.text
-      if (text) notes[change.date] = text
-      else delete notes[change.date]
-      return { ...extras, notes }
+      const noteBy = { ...extras.noteBy }
+      if (text) {
+        notes[change.date] = text
+        noteBy[change.date] = by
+      } else {
+        delete notes[change.date]
+        delete noteBy[change.date]
+      }
+      return { ...extras, notes, noteBy }
     }
+    case 'comment.add':
+      if (extras.comments.some((comment) => comment.id === change.comment.id)) return extras
+      return { ...extras, comments: [...extras.comments, { ...change.comment, by }] }
+    case 'comment.remove':
+      // everyone only takes back their own words
+      return { ...extras, comments: extras.comments.filter((comment) => comment.id !== change.id || comment.by !== by) }
     case 'dictionary':
       return { ...extras, dictionary: change.dictionary }
   }
@@ -107,7 +123,7 @@ export class ChangeError extends Error {}
 
 const CATEGORIES: WishCategory[] = ['place', 'food', 'watch', 'buy', 'do']
 const MAX_OPS = 50
-const LIMITS = { wishes: 1000, bookmarks: 5000, notes: 5000 }
+const LIMITS = { wishes: 1000, bookmarks: 5000, notes: 5000, comments: 5000 }
 
 type Raw = Record<string, unknown>
 const isObject = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -135,6 +151,16 @@ function messageKeyOf(value: unknown) {
 function day(value: unknown) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) throw new ChangeError('日期不对')
   return value
+}
+
+function commentId(value: unknown) {
+  if (typeof value !== 'string' || !/^c-[a-z0-9-]{3,40}$/.test(value)) throw new ChangeError('留言标识不对')
+  return value
+}
+
+/** What a comment hangs on: a day, or a message. */
+function commentTarget(value: unknown) {
+  return typeof value === 'string' && value.startsWith('day:') ? `day:${day(value.slice(4))}` : messageKeyOf(value)
 }
 
 function wishId(value: unknown) {
@@ -194,6 +220,11 @@ export function parseExtrasOps(value: unknown, by: Speaker): ExtrasOp[] {
         return { op: 'bookmark', key: messageKeyOf(raw.key), on: raw.on === true }
       case 'note':
         return { op: 'note', date: day(raw.date), text: text(raw.text, 500, '备注'), was: typeof raw.was === 'string' ? raw.was : '' }
+      case 'comment.add':
+        if (!isObject(raw.comment)) throw new ChangeError('留言不对')
+        return { op: 'comment.add', comment: { id: commentId(raw.comment.id), on: commentTarget(raw.comment.on), text: filled(raw.comment.text, 300, '留言'), by, at: new Date().toISOString() } }
+      case 'comment.remove':
+        return { op: 'comment.remove', id: commentId(raw.id) }
       case 'wish.dismiss':
         if (by !== 'me' || !Array.isArray(raw.keys) || raw.keys.length > 200) break
         return { op: 'wish.dismiss', keys: raw.keys.map(messageKeyOf) }
@@ -209,6 +240,7 @@ export function parseExtrasOps(value: unknown, by: Speaker): ExtrasOp[] {
 export function checkExtrasSize(extras: ArchiveExtras) {
   if (extras.wishes.length > LIMITS.wishes) throw new ChangeError('愿望太多了，先清理一些吧')
   if (extras.bookmarks.length > LIMITS.bookmarks) throw new ChangeError('收藏太多了，先清理一些吧')
+  if (extras.comments.length > LIMITS.comments) throw new ChangeError('留言太多了')
   if (Object.keys(extras.notes).length > LIMITS.notes) throw new ChangeError('备注太多了')
   if (Object.values(extras.notes).some((note) => note.length > 4000)) throw new ChangeError('这一天的备注太长了')
 }
